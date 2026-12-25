@@ -1,21 +1,16 @@
-import { LoginForm } from "@/components/login-form";
-import { ROUTES } from "@/lib/config/env";
-import { publicPageMetadata, SITE_DESCRIPTION, STRUCTURED_DATA } from "@/lib/seo";
+import type { Metadata } from "next";
 
-export const metadata = publicPageMetadata({
-  path: ROUTES.login,
-  title: "SmartOCR: OCR for Khmer and English documents",
-  description: SITE_DESCRIPTION,
-});
+import { LoginForm } from "@/components/login-form";
+import { APP_DESCRIPTION, APP_NAME, ROUTES } from "@/lib/config/env";
+
+export const metadata: Metadata = {
+  title: "Sign in",
+  description: `Sign in to ${APP_NAME}. ${APP_DESCRIPTION}`,
+  // The one public page. "?next=…" addresses count as the same page.
+  alternates: { canonical: ROUTES.login },
+  robots: { index: true, follow: false },
+};
 
 export default function LoginPage() {
-  return (
-    <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA).replace(/</g, "\\u003c") }}
-      />
-      <LoginForm />
-    </>
-  );
+  return <LoginForm />;
 }

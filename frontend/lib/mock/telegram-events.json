@@ -1,0 +1,367 @@
+{
+ "events": {
+  "attendance.check_in": {
+   "group": "attendance",
+   "variables": [
+    "employee",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "{employee} checked in at {time}.",
+   "km": "{employee} បានចុះវត្តមានចូលនៅម៉ោង {time}។",
+   "default_on": false
+  },
+  "attendance.check_out": {
+   "group": "attendance",
+   "variables": [
+    "employee",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "{employee} checked out at {time}.",
+   "km": "{employee} បានចុះវត្តមានចេញនៅម៉ោង {time}។",
+   "default_on": false
+  },
+  "attendance.late": {
+   "group": "attendance",
+   "variables": [
+    "employee",
+    "date",
+    "time",
+    "minutes",
+    "workspace",
+    "link"
+   ],
+   "en": "{employee} arrived {minutes} minutes late ({time}).",
+   "km": "{employee} មកយឺត {minutes} នាទី ({time})។",
+   "default_on": false
+  },
+  "attendance.early": {
+   "group": "attendance",
+   "variables": [
+    "employee",
+    "date",
+    "time",
+    "minutes",
+    "workspace",
+    "link"
+   ],
+   "en": "{employee} left {minutes} minutes early ({time}).",
+   "km": "{employee} ចេញមុនម៉ោង {minutes} នាទី ({time})។",
+   "default_on": false
+  },
+  "attendance.absent": {
+   "group": "attendance",
+   "variables": [
+    "employees",
+    "count",
+    "date",
+    "workspace",
+    "link"
+   ],
+   "en": "Absent on {date} ({count}): {employees}",
+   "km": "អវត្តមាននៅថ្ងៃ {date} ({count} នាក់)៖ {employees}",
+   "default_on": false
+  },
+  "attendance.missing_checkout": {
+   "group": "attendance",
+   "variables": [
+    "employees",
+    "count",
+    "date",
+    "workspace",
+    "link"
+   ],
+   "en": "No check-out on {date} ({count}): {employees}",
+   "km": "មិនបានចុះវត្តមានចេញនៅថ្ងៃ {date} ({count} នាក់)៖ {employees}",
+   "default_on": false
+  },
+  "attendance.summary": {
+   "group": "attendance",
+   "variables": [
+    "date",
+    "expected",
+    "present",
+    "late",
+    "on_leave",
+    "absent",
+    "workspace",
+    "link"
+   ],
+   "en": "Attendance on {date}\nExpected: {expected}\nPresent: {present}\nLate: {late}\nOn leave: {on_leave}\nAbsent: {absent}",
+   "km": "វត្តមាននៅថ្ងៃ {date}\nត្រូវមក៖ {expected}\nមានវត្តមាន៖ {present}\nមកយឺត៖ {late}\nច្បាប់៖ {on_leave}\nអវត្តមាន៖ {absent}",
+   "default_on": false
+  },
+  "request.submitted": {
+   "group": "requests",
+   "variables": [
+    "employee",
+    "dates",
+    "workspace",
+    "link"
+   ],
+   "en": "New request from {employee} for {dates}.\n{link}",
+   "km": "មានសំណើថ្មីពី {employee} សម្រាប់ {dates}។\n{link}",
+   "default_on": false
+  },
+  "request.approved": {
+   "group": "requests",
+   "variables": [
+    "employee",
+    "dates",
+    "workspace",
+    "link"
+   ],
+   "en": "The request of {employee} for {dates} was approved.",
+   "km": "សំណើរបស់ {employee} សម្រាប់ {dates} ត្រូវបានអនុម័ត។",
+   "default_on": false
+  },
+  "request.rejected": {
+   "group": "requests",
+   "variables": [
+    "employee",
+    "dates",
+    "workspace",
+    "link"
+   ],
+   "en": "The request of {employee} for {dates} was rejected.",
+   "km": "សំណើរបស់ {employee} សម្រាប់ {dates} ត្រូវបានបដិសេធ។",
+   "default_on": false
+  },
+  "project.created": {
+   "group": "projects",
+   "variables": [
+    "project",
+    "employee",
+    "workspace",
+    "link"
+   ],
+   "en": "New project: {project}, led by {employee}.\n{link}",
+   "km": "គម្រោងថ្មី៖ {project} ដឹកនាំដោយ {employee}។\n{link}",
+   "default_on": false
+  },
+  "task.assigned": {
+   "group": "projects",
+   "variables": [
+    "task",
+    "project",
+    "employee",
+    "date",
+    "workspace",
+    "link"
+   ],
+   "en": "{employee} has a new task in {project}: {task}\n{link}",
+   "km": "{employee} មានកិច្ចការថ្មីក្នុង {project}៖ {task}\n{link}",
+   "default_on": false
+  },
+  "task.due": {
+   "group": "projects",
+   "variables": [
+    "task",
+    "project",
+    "employee",
+    "date",
+    "workspace",
+    "link"
+   ],
+   "en": "Due tomorrow ({date}): {task}, {employee}\n{link}",
+   "km": "ត្រូវបញ្ចប់ថ្ងៃស្អែក ({date})៖ {task}, {employee}\n{link}",
+   "default_on": false
+  },
+  "task.overdue": {
+   "group": "projects",
+   "variables": [
+    "task",
+    "project",
+    "employee",
+    "date",
+    "workspace",
+    "link"
+   ],
+   "en": "Overdue since {date}: {task}, {employee}\n{link}",
+   "km": "ហួសកំណត់តាំងពី {date}៖ {task}, {employee}\n{link}",
+   "default_on": false
+  },
+  "task.completed": {
+   "group": "projects",
+   "variables": [
+    "task",
+    "project",
+    "employee",
+    "date",
+    "workspace",
+    "link"
+   ],
+   "en": "Done in {project}: {task}\n{link}",
+   "km": "បានបញ្ចប់ក្នុង {project}៖ {task}\n{link}",
+   "default_on": false
+  },
+  "meeting.created": {
+   "group": "meetings",
+   "variables": [
+    "meeting",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "New meeting: {meeting}, {date} at {time}.\n{link}",
+   "km": "ប្រជុំថ្មី៖ {meeting} ថ្ងៃ {date} ម៉ោង {time}។\n{link}",
+   "default_on": false
+  },
+  "meeting.reminder": {
+   "group": "meetings",
+   "variables": [
+    "meeting",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "Starting soon: {meeting} at {time}.\n{link}",
+   "km": "ជិតចាប់ផ្តើម៖ {meeting} ម៉ោង {time}។\n{link}",
+   "default_on": false
+  },
+  "meeting.rescheduled": {
+   "group": "meetings",
+   "variables": [
+    "meeting",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "{meeting} was moved to {date} at {time}.\n{link}",
+   "km": "{meeting} ត្រូវបានប្តូរទៅថ្ងៃ {date} ម៉ោង {time}។\n{link}",
+   "default_on": false
+  },
+  "meeting.cancelled": {
+   "group": "meetings",
+   "variables": [
+    "meeting",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "Cancelled: {meeting}, {date} at {time}.",
+   "km": "បានលុបចោល៖ {meeting} ថ្ងៃ {date} ម៉ោង {time}។",
+   "default_on": false
+  },
+  "document.shared": {
+   "group": "documents",
+   "variables": [
+    "employee",
+    "workspace",
+    "link"
+   ],
+   "en": "{employee} shared a document. Sign in to see it.\n{link}",
+   "km": "{employee} បានចែករំលែកឯកសារមួយ។ សូមចូលប្រព័ន្ធដើម្បីមើល។\n{link}",
+   "default_on": false
+  },
+  "document.uploaded": {
+   "group": "documents",
+   "variables": [
+    "employee",
+    "workspace",
+    "link"
+   ],
+   "en": "{employee} uploaded a document.\n{link}",
+   "km": "{employee} បានផ្ទុកឡើងឯកសារមួយ។\n{link}",
+   "default_on": false
+  },
+  "backup.succeeded": {
+   "group": "system",
+   "variables": [
+    "name",
+    "size",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "Backup finished: {name} ({size}).",
+   "km": "ការបម្រុងទុកបានបញ្ចប់៖ {name} ({size})។",
+   "default_on": true
+  },
+  "backup.failed": {
+   "group": "system",
+   "variables": [
+    "name",
+    "error",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "Backup failed: {name}. {error}",
+   "km": "ការបម្រុងទុកបានបរាជ័យ៖ {name}។ {error}",
+   "default_on": true
+  },
+  "restore.succeeded": {
+   "group": "system",
+   "variables": [
+    "name",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "The system was restored from {name}. Everyone has to sign in again.",
+   "km": "ប្រព័ន្ធត្រូវបានស្តារឡើងវិញពី {name}។ អ្នកទាំងអស់គ្នាត្រូវចូលម្តងទៀត។",
+   "default_on": true
+  },
+  "restore.failed": {
+   "group": "system",
+   "variables": [
+    "name",
+    "error",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "Restoring {name} failed. Nothing was changed. {error}",
+   "km": "ការស្តារ {name} បានបរាជ័យ។ គ្មានអ្វីផ្លាស់ប្តូរទេ។ {error}",
+   "default_on": true
+  },
+  "system.alert": {
+   "group": "system",
+   "variables": [
+    "message",
+    "date",
+    "time",
+    "workspace",
+    "link"
+   ],
+   "en": "Important: {message}",
+   "km": "សំខាន់៖ {message}",
+   "default_on": true
+  }
+ },
+ "sample": {
+  "employee": "Bopha Meas",
+  "employees": "Bopha Meas, Rithy Sok",
+  "count": "2",
+  "date": "2026-10-07",
+  "time": "08:12",
+  "minutes": "12",
+  "expected": "24",
+  "present": "21",
+  "late": "3",
+  "on_leave": "1",
+  "absent": "2",
+  "dates": "2026-10-12 – 2026-10-13",
+  "project": "Office Relocation",
+  "task": "Book the movers",
+  "meeting": "Weekly review",
+  "name": "wms-full-20261007-010000",
+  "size": "84 MB",
+  "error": "There isn't enough free space for a backup.",
+  "message": "The bot token is no longer valid."
+ }
+}

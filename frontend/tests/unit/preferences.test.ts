@@ -2,18 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_PREFERENCES,
-  NOTIFICATION_TOPICS,
-  applyNamingTemplate,
   isValidTimeZone,
   mergePreferences,
-  namingTemplateError,
   normalizePreferences,
 } from "@/lib/preferences-schema";
 import { MESSAGE_CATALOGUES, hasMessage, translate } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/formatters";
-import { primaryModel, resolveJobOptions } from "@/lib/ocr-options";
-import { CATALOG } from "@/lib/models-catalog";
-import { cleanProfile, isAvatarDataUrl, profileErrors } from "@/lib/validation";
+import { isAvatarDataUrl, isEmail, isPhone } from "@/lib/validation";
 import { initials } from "@/lib/avatar";
 
 /** Unit tests for the personal-settings building blocks (no API, no React). */
@@ -27,90 +22,31 @@ describe("normalizePreferences", () => {
 
   it("replaces each invalid field with its own default and keeps the valid ones", () => {
     const value = normalizePreferences({
-      version: 2,
       appearance: { theme: "dark", accent: "neon", density: "compact" },
       region: { timezone: "Mars/Olympus", locale: "km" },
-      privacy: { ocrHistoryDays: 12 },
     });
     expect(value.appearance.theme).toBe("dark");
     expect(value.appearance.accent).toBe(DEFAULT_PREFERENCES.appearance.accent);
     expect(value.appearance.density).toBe("compact");
     expect(value.region.timezone).toBe(DEFAULT_PREFERENCES.region.timezone);
     expect(value.region.locale).toBe("km");
-    expect(value.privacy.ocrHistoryDays).toBe(DEFAULT_PREFERENCES.privacy.ocrHistoryDays);
   });
 
-  it("forces mandatory notification channels on", () => {
-    const value = normalizePreferences({
-      version: 2,
-      notifications: {
-        security: { inApp: false, email: false },
-        payment: { inApp: false, email: false },
-        product: { inApp: true, email: true },
-      },
-    });
-    expect(value.notifications.security).toEqual({ inApp: true, email: true });
-    expect(value.notifications.payment).toEqual({ inApp: false, email: true });
-    expect(value.notifications.product).toEqual({ inApp: true, email: true });
-    expect(Object.keys(value.notifications).sort()).toEqual([...NOTIFICATION_TOPICS].sort());
-  });
-
-  it("migrates the old flat (v1) shape", () => {
-    const value = normalizePreferences({
-      defaultDocumentsView: "grid",
-      ocrAutoRunOnUpload: true,
-      locale: "km",
-      timezone: "Asia/Bangkok",
-      emailNotifications: false,
-    });
-    expect(value.version).toBe(2);
-    expect(value.documents.defaultView).toBe("grid");
-    expect(value.documents.ocrAutoRunOnUpload).toBe(true);
-    expect(value.region.locale).toBe("km");
-    expect(value.region.timezone).toBe("Asia/Bangkok");
-    expect(value.notifications.ocr_failed.email).toBe(false);
+  it("keeps every notification type and drops unknown ones", () => {
+    const value = normalizePreferences({ notifications: { task_assigned: false, meeting_reminder: "no", spam: true } });
+    expect(value.notifications).toEqual({ ...DEFAULT_PREFERENCES.notifications, task_assigned: false });
   });
 });
 
 describe("mergePreferences (partial update)", () => {
   it("changes only the fields in the patch", () => {
-    const { value, rejected } = mergePreferences(DEFAULT_PREFERENCES, { appearance: { density: "compact" } });
-    expect(rejected).toEqual([]);
+    const value = mergePreferences(DEFAULT_PREFERENCES, { appearance: { density: "compact" } });
     expect(value.appearance.density).toBe("compact");
     expect({ ...value, appearance: DEFAULT_PREFERENCES.appearance }).toEqual(DEFAULT_PREFERENCES);
   });
 
-  it("merges one notification channel without resetting the other", () => {
-    const { value } = mergePreferences(DEFAULT_PREFERENCES, { notifications: { ocr_completed: { email: true } } });
-    expect(value.notifications.ocr_completed).toEqual({ inApp: true, email: true });
-  });
-
-  it("reports invalid values, unknown fields and locked channels as rejected", () => {
-    const { rejected } = mergePreferences(DEFAULT_PREFERENCES, {
-      appearance: { theme: "purple" as never },
-      region: { colour: "x" } as never,
-      notifications: { security: { email: false } },
-      bogus: {} as never,
-    } as never);
-    expect(rejected).toEqual(
-      expect.arrayContaining(["appearance.theme", "region.colour", "notifications.security.email", "bogus"]),
-    );
-  });
-});
-
-describe("naming template", () => {
-  it("validates tokens and file-name characters", () => {
-    expect(namingTemplateError("{name}-{date}")).toBeNull();
-    expect(namingTemplateError("")).not.toBeNull();
-    expect(namingTemplateError("{date}")).toMatch(/\{name\}/);
-    expect(namingTemplateError("{name}/{date}")).not.toBeNull();
-    expect(namingTemplateError("{name}-{owner}")).toMatch(/Unknown token/);
-  });
-
-  it("applies tokens and falls back to the default for an invalid template", () => {
-    const input = { name: "invoice.final.pdf", date: new Date("2026-03-04T10:00:00Z"), language: "km" };
-    expect(applyNamingTemplate("{name}_{language}_{date}", input)).toBe("invoice.final_km_2026-03-04");
-    expect(applyNamingTemplate("{owner}", input)).toBe("invoice.final-2026-03-04");
+  it("ignores values that aren't allowed", () => {
+    expect(mergePreferences(DEFAULT_PREFERENCES, { appearance: { theme: "purple" as never }, bogus: {} } as never)).toEqual(DEFAULT_PREFERENCES);
   });
 });
 
@@ -149,47 +85,10 @@ describe("i18n catalogues", () => {
   });
 });
 
-describe("resolveJobOptions (preferences applied to new OCR jobs)", () => {
-  const docs = DEFAULT_PREFERENCES.documents;
-
-  it("uses saved preferences when there are no overrides", () => {
-    const options = resolveJobOptions({ ...docs, ocrLanguage: "km", autoDetectLanguage: false, preprocess: false });
-    expect(options.language).toBe("km");
-    expect(options.autoDetectLanguage).toBe(false);
-    expect(options.preprocess).toBe(false);
-    expect(options.modelId).toBe("");
-  });
-
-  it("always detects language for Auto", () => {
-    expect(resolveJobOptions({ ...docs, ocrLanguage: "auto", autoDetectLanguage: false }).autoDetectLanguage).toBe(true);
-  });
-
-  it("lets explicit overrides win", () => {
-    expect(resolveJobOptions({ ...docs, ocrLanguage: "km" }, { language: "en" }).language).toBe("en");
-  });
-
-  it("downgrades options the model can't do and ignores unavailable models", () => {
-    const primary = primaryModel();
-    const textOnly = CATALOG.find(
-      (m) => m.capabilities.includes("ocr") && !m.capabilities.includes("markdown") && !m.capabilities.includes("json"),
-    );
-    expect(resolveJobOptions({ ...docs, modelId: "not-a-model" }).modelId).toBe("");
-    if (textOnly && textOnly.id !== primary.id) {
-      const options = resolveJobOptions({ ...docs, modelId: textOnly.id, outputFormat: "json" }, {}, { [textOnly.id]: true });
-      expect(options.outputFormat).toBe("text");
-    }
-  });
-});
-
 describe("profile validation", () => {
-  it("cleans and validates profile fields", () => {
-    const clean = cleanProfile({ name: "  Sokha  ", displayName: " ", phone: "+855 12 345 678", position: "", organization: "AUB" });
-    expect(clean.name).toBe("Sokha");
-    expect(clean.displayName).toBeNull();
-    expect(profileErrors(clean)).toEqual({});
-    expect(Object.keys(profileErrors(cleanProfile({ name: "", displayName: null, phone: "call me", position: null, organization: null })))).toEqual(
-      expect.arrayContaining(["name", "phone"]),
-    );
+  it("checks email addresses and phone numbers", () => {
+    expect([isEmail("sokha@example.com"), isEmail("sokha@example"), isEmail("so kha@example.com")]).toEqual([true, false, false]);
+    expect([isPhone("+855 12 345 678"), isPhone("call me"), isPhone("123")]).toEqual([true, false, false]);
   });
 
   it("only accepts small PNG/JPEG/WebP data URLs as avatars", () => {

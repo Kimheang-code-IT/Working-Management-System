@@ -18,7 +18,9 @@ import {
   type Workbook,
   type WordBlock,
 } from "@/lib/file-preview";
-import type { Document } from "@/lib/types";
+import { api, errorMessageOf } from "@/lib/api/api-client";
+import type { DocumentItem } from "@/lib/api/types";
+import { useText } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 
 type Content =
@@ -29,17 +31,41 @@ type Content =
   | { type: "slides"; slides: string[][]; cut: boolean };
 
 /** Shows a file of any supported type. Fills its parent, which must be a flex column. */
-export function FileView({ doc }: { doc: Document }) {
-  const src = doc.localObjectUrl ?? doc.previewFixtureUrl;
-  return <FileViewBody key={`${doc.id} ${src}`} doc={doc} src={src} />;
+export function FileView({ doc }: { doc: DocumentItem }) {
+  return <LoadedFile key={doc.id} doc={doc} />;
 }
 
-function FileViewBody({ doc, src }: { doc: Document; src?: string }) {
+/** Private files have no public address, so the contents are fetched with the session and shown from memory. */
+function LoadedFile({ doc }: { doc: DocumentItem }) {
+  const [file, setFile] = React.useState<{ src?: string; error?: string }>({});
+  const { id } = doc;
+  React.useEffect(() => {
+    let src: string | undefined;
+    let wanted = true;
+    api.blob(`/documents/${id}/content`).then(
+      (blob) => {
+        if (!wanted) return;
+        src = URL.createObjectURL(blob);
+        setFile({ src });
+      },
+      (error) => wanted && setFile({ error: errorMessageOf(error) }),
+    );
+    return () => {
+      wanted = false;
+      if (src) URL.revokeObjectURL(src);
+    };
+  }, [id]);
+  if (file.error) return <NoPreview doc={doc} title="No preview available" text={file.error} />;
+  if (!file.src) return <Skeleton className="m-5 min-h-0 flex-1 rounded-lg" />;
+  return <FileViewBody doc={doc} src={file.src} />;
+}
+
+function FileViewBody({ doc, src }: { doc: DocumentItem; src: string }) {
   const [broken, setBroken] = React.useState(false);
-  const kind = previewKind(doc);
+  const kind = previewKind({ name: doc.name, mimeType: doc.mime_type });
   const onError = () => setBroken(true);
 
-  if (src && !broken) {
+  if (!broken) {
     if (kind === "pdf") {
       return <iframe src={`${src}#navpanes=0&view=FitH`} title={`Preview of ${doc.name}`} className="min-h-0 w-full flex-1" />;
     }
@@ -60,27 +86,14 @@ function FileViewBody({ doc, src }: { doc: Document; src?: string }) {
     }
     if (kind !== "none") return <ReadView doc={doc} src={src} />;
   }
-  if (doc.extractedText) {
-    const text = doc.extractedText;
-    return (
-      <ContentView
-        doc={doc}
-        content={kind === "table" ? { type: "grid", grid: parseDelimited(text, doc.name) } : { type: "text", text, cut: false }}
-      />
-    );
-  }
-  return src ? (
-    <NoPreview doc={doc} title="This file can't be shown here" text="Download it to open it on your device." download />
-  ) : (
-    <NoPreview doc={doc} title="No preview available" text="Upload the file again to see it here." />
-  );
+  return <NoPreview doc={doc} title="This file can't be shown here" text="Download it to open it on your device." download />;
 }
 
 /** Loads the file and reads it in the browser. */
-function ReadView({ doc, src }: { doc: Document; src: string }) {
+function ReadView({ doc, src }: { doc: DocumentItem; src: string }) {
   const [content, setContent] = React.useState<Content | null>(null);
   const [error, setError] = React.useState("");
-  const { name, mimeType } = doc;
+  const { name, mime_type: mimeType } = doc;
 
   React.useEffect(() => {
     let wanted = true;
@@ -113,7 +126,7 @@ function ReadView({ doc, src }: { doc: Document; src: string }) {
   return <ContentView doc={doc} content={content} />;
 }
 
-function ContentView({ doc, content }: { doc: Document; content: Content }) {
+function ContentView({ doc, content }: { doc: DocumentItem; content: Content }) {
   const [zoom, setZoom] = React.useState(100);
   if (content.type === "workbook") return <WorkbookView doc={doc} book={content.book} />;
   const cut = content.type === "grid" ? content.grid.cut : content.cut;
@@ -149,7 +162,7 @@ function ContentView({ doc, content }: { doc: Document; content: Content }) {
   );
 }
 
-function WorkbookView({ doc, book }: { doc: Document; book: Workbook }) {
+function WorkbookView({ doc, book }: { doc: DocumentItem; book: Workbook }) {
   const [zoom, setZoom] = React.useState(100);
   const [active, setActive] = React.useState(0);
   const [loaded, setLoaded] = React.useState<{ index: number; grid?: Grid; error?: string } | null>(null);
@@ -308,16 +321,17 @@ function Note({ children }: { children: React.ReactNode }) {
   return <p className="shrink-0 border-t bg-background px-4 py-2 text-xs text-muted-foreground">{children}</p>;
 }
 
-function NoPreview({ doc, title, text, download }: { doc: Document; title: string; text: string; download?: boolean }) {
+function NoPreview({ doc, title, text, download }: { doc: DocumentItem; title: string; text: string; download?: boolean }) {
+  const tx = useText();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
       <File className="size-8 text-muted-foreground" aria-hidden="true" />
-      <p className="text-sm font-medium">{title}</p>
-      <p className="text-xs text-muted-foreground">{text}</p>
+      <p className="text-sm font-medium">{tx(title)}</p>
+      <p className="text-xs text-muted-foreground">{tx(text)}</p>
       {download ? (
         <Button variant="outline" size="sm" className="mt-2" onClick={() => void downloadDocument(doc)}>
           <Download className="size-4" />
-          Download
+          {tx("Download")}
         </Button>
       ) : null}
     </div>
@@ -331,7 +345,7 @@ function PreviewBar({
   onZoom,
   onRotate,
 }: {
-  doc: Document;
+  doc: DocumentItem;
   zoom?: number;
   onZoom?: (zoom: number) => void;
   onRotate?: () => void;
@@ -359,17 +373,15 @@ function PreviewBar({
         </Button>
       ) : null}
       <span className="flex flex-1 justify-end">
-        {doc.localObjectUrl || doc.previewFixtureUrl ? (
-          <Button variant="ghost" size="icon-sm" className={button} aria-label="Download" title="Download" onClick={() => void downloadDocument(doc)}>
-            <Download className="size-4" />
-          </Button>
-        ) : null}
+        <Button variant="ghost" size="icon-sm" className={button} aria-label="Download" title="Download" onClick={() => void downloadDocument(doc)}>
+          <Download className="size-4" />
+        </Button>
       </span>
     </div>
   );
 }
 
-function ImageView({ doc, src, onError }: { doc: Document; src: string; onError: () => void }) {
+function ImageView({ doc, src, onError }: { doc: DocumentItem; src: string; onError: () => void }) {
   const [zoom, setZoom] = React.useState(100);
   const [turns, setTurns] = React.useState(0);
   /** Width divided by height, known once the image has loaded. */

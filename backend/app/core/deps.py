@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session as DbSession
 from app.core.config import get_settings
 from app.core.db import Db
 from app.core.errors import ApiError, forbidden
-from app.core.permissions import CATALOGUE, MODULE_OF, RANK
+from app.core.permissions import CATALOGUE, MODULE_OF, RANK, SYSTEM_ONLY
 from app.core.security import CSRF_HEADER, SESSION_COOKIE, csrf_valid, token_hash
 from app.models import Department, Employee, Membership, Session, User, Workspace
 
@@ -118,6 +118,13 @@ class Ctx:
 
 def permissions_of(membership: Membership) -> dict[str, str]:
     """Several roles add up: the widest scope wins. Admin has everything, including permissions added later."""
+    found = _from_roles(membership)
+    if membership.user.is_system_admin:
+        return found
+    return {code: scope for code, scope in found.items() if not code.startswith(SYSTEM_ONLY)}
+
+
+def _from_roles(membership: Membership) -> dict[str, str]:
     if any(r.key == "admin" for r in membership.roles):
         return dict.fromkeys(CATALOGUE, "all")
     found: dict[str, str] = {}
@@ -126,6 +133,13 @@ def permissions_of(membership: Membership) -> dict[str, str]:
             if p.permission_code in CATALOGUE and RANK[p.scope] >= RANK.get(found.get(p.permission_code, ""), -1):
                 found[p.permission_code] = p.scope
     return found
+
+
+def system_ctx(db: DbSession, workspace: Workspace) -> Ctx:
+    """The server itself, for jobs without a person. It may only look at attendance."""
+    ctx = Ctx(db, None, None, workspace, None, "", {"attendance.view": "all"})
+    ctx.__dict__["employee"] = None
+    return ctx
 
 
 def check_origin(request: Request) -> None:

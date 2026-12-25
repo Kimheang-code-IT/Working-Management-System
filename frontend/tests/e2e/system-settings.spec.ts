@@ -1,0 +1,87 @@
+import { expect, test, type Page } from "@playwright/test"
+
+async function open(page: Page, tab: string) {
+  await page.goto(`/login?next=${encodeURIComponent("/projects")}`)
+  await page.getByLabel("Email").fill("sokha@example.com")
+  await page.getByLabel("Password", { exact: true }).fill("sample-password")
+  await page.getByRole("button", { name: "Sign in", exact: true }).click()
+  await page.waitForURL("**/projects")
+  await page.goto(`/settings?tab=${tab}`)
+  return page.getByRole("dialog", { name: "Settings" })
+}
+
+test("a backup is made, checked and restored", async ({ page }) => {
+  const settings = await open(page, "backup")
+  await expect(settings.getByText("4 of 4 records")).toBeVisible()
+  await settings.getByRole("button", { name: "Back up now" }).click()
+  await page.getByRole("dialog", { name: "Back up now" }).getByRole("button", { name: "Start backup" }).click()
+  await expect(settings.getByRole("progressbar")).toBeVisible()
+  await expect(settings.getByText("5 of 5 records")).toBeVisible()
+  await expect(settings.getByRole("progressbar")).toHaveCount(0)
+  await expect(settings.getByRole("row").nth(1)).toContainText("Completed")
+
+  await settings.getByRole("row").nth(1).getByRole("button", { name: /^Actions/ }).click()
+  await page.getByRole("menuitem", { name: "Restore…" }).click()
+  await expect(page.getByRole("dialog", { name: "Checking the backup" })).toBeVisible()
+  const confirm = page.getByRole("dialog", { name: "Restore this backup?" })
+  await confirm.getByLabel(/^Your password/).fill("sample-password")
+  await confirm.getByLabel(/^Type RESTORE/).fill("restore")
+  await confirm.getByRole("button", { name: "Restore", exact: true }).click()
+  await expect(confirm.getByLabel(/^Type RESTORE/)).toHaveAttribute("aria-invalid", "true")
+  await confirm.getByLabel(/^Type RESTORE/).fill("RESTORE")
+  await confirm.getByRole("button", { name: "Restore", exact: true }).click()
+  await expect(page.getByRole("dialog", { name: "Restoring the system" })).toBeVisible()
+  await page.getByRole("dialog", { name: "The system was restored" }).getByRole("button", { name: "Sign in again" }).click()
+  await page.waitForURL(/\/login/)
+})
+
+test("the schedule is saved", async ({ page }) => {
+  const settings = await open(page, "backup")
+  await settings.getByRole("tab", { name: "Automatic" }).click()
+  await settings.getByRole("combobox", { name: "Repeat" }).click()
+  await page.getByRole("option", { name: "Every week" }).click()
+  await expect(settings.getByRole("combobox", { name: "Day", exact: true })).toBeVisible()
+  await settings.getByRole("switch", { name: "Automatic backups" }).click()
+  await expect(settings.getByRole("switch", { name: "Automatic backups" })).not.toBeChecked()
+})
+
+test("Telegram is set up, routed, worded and followed", async ({ page }) => {
+  const settings = await open(page, "telegram")
+  await settings.getByRole("button", { name: "New destination" }).click()
+  const form = page.getByRole("dialog", { name: "New destination" })
+  await form.getByLabel(/^Name/).fill("Finance")
+  await form.getByLabel(/^Chat ID/).fill("finance group")
+  await form.getByRole("button", { name: "Save" }).click()
+  await expect(form.getByText("Enter a number such as")).toBeVisible()
+  await form.getByLabel(/^Chat ID/).fill("-1000000000003")
+  await form.getByRole("button", { name: "Save" }).click()
+  await settings.getByRole("button", { name: "Send test message: Finance" }).click()
+  await expect(settings.getByText("Finance: The test message was sent.")).toBeVisible()
+
+  await settings.getByRole("tab", { name: "Notification events" }).click()
+  await settings.getByRole("switch", { name: "Late arrival" }).click()
+  await expect(settings.getByRole("switch", { name: "Late arrival" })).toBeChecked()
+
+  await settings.getByRole("tab", { name: "Message templates" }).click()
+  await settings.getByRole("button", { name: "Edit: Late arrival" }).click()
+  const text = page.getByRole("dialog", { name: "Late arrival" })
+  await text.getByLabel(/^English/).fill("{employee}: {minutes} min")
+  await text.getByRole("button", { name: "Preview" }).click()
+  await expect(text.getByText("Bopha Meas: 12 min")).toBeVisible()
+  await text.getByRole("button", { name: "Save" }).click()
+  await expect(text).toHaveCount(0)
+
+  await settings.getByRole("tab", { name: "Delivery logs" }).click()
+  await expect(settings.getByRole("row").nth(1)).toContainText("Test message")
+  await settings.getByRole("row").filter({ hasText: "Backup failed" }).getByRole("button", { name: /^Actions/ }).click()
+  await page.getByRole("menuitem", { name: "Send again" }).click()
+  await expect(settings.getByRole("row").filter({ hasText: "Backup failed" })).toContainText("Sent")
+})
+
+test("a person links their own Telegram account", async ({ page }) => {
+  const settings = await open(page, "notifications")
+  await settings.getByRole("button", { name: "Link account" }).click()
+  await expect(settings.getByText("Linked: @sample_user")).toBeVisible()
+  await settings.getByRole("button", { name: "Unlink" }).click()
+  await expect(settings.getByRole("button", { name: "Link account" })).toBeVisible()
+})

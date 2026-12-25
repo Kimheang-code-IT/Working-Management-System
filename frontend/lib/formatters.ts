@@ -78,16 +78,16 @@ export function formatCount(value: number, options?: Intl.NumberFormatOptions): 
   return new Intl.NumberFormat(region.numberFormat, options).format(value);
 }
 
-/** Relative time in seconds/days; input must be a UTC ISO string. */
-export function formatRelative(iso: string, nowMs = Date.now()): string {
+/** Relative time in minutes to days; input must be a UTC ISO string. `tx` translates the words. */
+export function formatRelative(iso: string, tx: (text: string) => string, nowMs = Date.now()): string {
   const diffMs = nowMs - new Date(iso).getTime();
   const minutes = Math.round(diffMs / 60_000);
-  if (Math.abs(minutes) < 1) return "just now";
-  if (Math.abs(minutes) < 60) return `${minutes} min ago`;
+  if (Math.abs(minutes) < 1) return tx("just now");
+  if (Math.abs(minutes) < 60) return `${minutes} ${tx("min ago")}`;
   const hours = Math.round(minutes / 60);
-  if (Math.abs(hours) < 24) return `${hours} h ago`;
+  if (Math.abs(hours) < 24) return `${hours} ${tx("h ago")}`;
   const days = Math.round(hours / 24);
-  if (Math.abs(days) < 31) return `${days} d ago`;
+  if (Math.abs(days) < 31) return `${days} ${tx("d ago")}`;
   return formatDate(iso);
 }
 

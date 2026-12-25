@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models import Employee, Membership, Notification, User, Workspace
+from app.services.telegram import publish_personal
 
 
 def notify(
@@ -51,8 +52,11 @@ def notify(
     ]
     if not rows:
         return 0
-    result = db.execute(insert(Notification).values(rows).on_conflict_do_nothing())
-    return result.rowcount
+    query = insert(Notification).values(rows).on_conflict_do_nothing().returning(Notification.user_id)
+    told = db.scalars(query).all()
+    if told:
+        publish_personal(db, workspace, told, type, link, key)
+    return len(told)
 
 
 def user_ids_of(db: Session, employee_ids: Iterable[uuid.UUID | None]) -> list[uuid.UUID]:

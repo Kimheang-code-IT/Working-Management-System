@@ -44,7 +44,7 @@ const MOVED: Record<string, string> = { "/members": ROUTES.users, "/audit": `${R
 export function resolveRedirect(pathname: string, search: string, signedIn: boolean): string | null {
   if (MOVED[pathname]) return MOVED[pathname]
   if (pathname === ROUTES.login) return signedIn ? routeAfterLogin(new URLSearchParams(search).get("next")) : null
-  if (pathname === ROUTES.forgotPassword) return null
+  if (pathname === ROUTES.forgotPassword || pathname === ROUTES.stationScreen) return null
   if (pathname === ROUTES.root) return signedIn ? ROUTES.dashboard : ROUTES.login
   return signedIn ? null : `${ROUTES.login}?next=${encodeURIComponent(pathname + search)}`
 }

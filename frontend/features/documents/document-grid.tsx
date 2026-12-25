@@ -17,72 +17,51 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { EllipsisVertical, Folder } from "lucide-react";
-import { DocumentStatusBadge } from "@/components/shared/document-status-badge";
 import { FileTypeIcon } from "@/components/shared/file-type-icon";
 import { formatBytes, formatRelative } from "@/lib/formatters";
-import { ROUTES } from "@/lib/config/env";
-import { ContextMenuItems, ItemMenuItems, useItemActions } from "@/features/documents/item-menu";
-import type { FileSystemItem } from "@/lib/types";
+import { ItemMenuItems, folderUrl, useItemActions, type ItemHandlers } from "@/features/documents/item-menu";
+import type { DriveItem } from "@/lib/api/types";
+import { useText } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 
-/**
- * Grid view (spec §5.1.5): same filtered/sorted data and the same actions as
- * the list view; switching views never resets the folder or selection.
- */
+/** Same data and actions as the list; switching views keeps the folder and the selection. */
 export function DocumentGrid({
   items,
   selected,
   onToggleSelect,
-  onPreview,
-  onRename,
-  onMove,
-  onTrash,
-  onDestroyForever,
-  onAfterMutate,
-  trashed,
+  handlers,
 }: {
-  items: FileSystemItem[];
+  items: DriveItem[];
   selected: Set<string>;
   onToggleSelect: (id: string, checked: boolean) => void;
-  onPreview: (item: FileSystemItem) => void;
-  onRename: (item: FileSystemItem) => void;
-  onMove: (items: FileSystemItem[]) => void;
-  onTrash: (items: FileSystemItem[]) => void;
-  onDestroyForever: (items: FileSystemItem[]) => void;
-  onAfterMutate: () => void;
-  trashed?: boolean;
+  handlers: ItemHandlers;
 }) {
+  const tx = useText();
   // Drive layout: folders first as compact tiles, then files as preview cards.
   const folders = items.filter((i) => i.kind === "folder");
   const files = items.filter((i) => i.kind !== "folder");
-  const card = (item: FileSystemItem) => (
+  const card = (item: DriveItem) => (
     <GridCard
       key={item.id}
       item={item}
       checked={selected.has(item.id)}
       onToggleSelect={onToggleSelect}
-      onPreview={onPreview}
-      onRename={onRename}
-      onMove={onMove}
-      onTrash={onTrash}
-      onDestroyForever={onDestroyForever}
-      onAfterMutate={onAfterMutate}
-      trashed={trashed}
+      handlers={handlers}
     />
   );
   return (
     <div className="space-y-6">
       {folders.length ? (
-        <section aria-label="Folders">
-          <h2 className="mb-2 text-sm font-medium text-muted-foreground">Folders</h2>
+        <section aria-label={tx("Folders")}>
+          <h2 className="mb-2 text-sm font-medium text-muted-foreground">{tx("Folders")}</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {folders.map(card)}
           </div>
         </section>
       ) : null}
       {files.length ? (
-        <section aria-label="Files">
-          <h2 className="mb-2 text-sm font-medium text-muted-foreground">Files</h2>
+        <section aria-label={tx("Files")}>
+          <h2 className="mb-2 text-sm font-medium text-muted-foreground">{tx("Files")}</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {files.map(card)}
           </div>
@@ -96,44 +75,25 @@ function GridCard({
   item,
   checked,
   onToggleSelect,
-  onPreview,
-  onRename,
-  onMove,
-  onTrash,
-  onDestroyForever,
-  onAfterMutate,
-  trashed,
+  handlers,
 }: {
-  item: FileSystemItem;
+  item: DriveItem;
   checked: boolean;
   onToggleSelect: (id: string, checked: boolean) => void;
-  onPreview: (item: FileSystemItem) => void;
-  onRename: (item: FileSystemItem) => void;
-  onMove: (items: FileSystemItem[]) => void;
-  onTrash: (items: FileSystemItem[]) => void;
-  onDestroyForever: (items: FileSystemItem[]) => void;
-  onAfterMutate: () => void;
-  trashed?: boolean;
+  handlers: ItemHandlers;
 }) {
   const isFolder = item.kind === "folder";
   const doc = item.kind === "file" ? item : undefined;
   const router = useRouter();
-  const actions = useItemActions({
-    item,
-    trashed,
-    onPreview: doc ? () => onPreview(item) : undefined,
-    onRename: () => onRename(item),
-    onMove: () => onMove([item]),
-    onTrash: () => onTrash([item]),
-    onDestroyForever: () => onDestroyForever([item]),
-    onAfterMutate,
-  });
+  const actions = useItemActions(item, handlers);
 
   const openItem = () => {
-    if (trashed) return;
-    if (isFolder) router.push(`${ROUTES.documents}?folderId=${item.id}`);
-    else onPreview(item);
+    if (handlers.trashed) return;
+    if (item.kind === "folder") router.push(folderUrl(item.id));
+    else handlers.onPreview(item);
   };
+
+  const tx = useText();
 
   const select = (
     <Checkbox
@@ -191,7 +151,7 @@ function GridCard({
           <div className="flex items-center gap-2.5 py-2 pr-1.5 pl-3">
             {select}
             <Link
-              href={`${ROUTES.documents}?folderId=${item.id}`}
+              href={folderUrl(item.id)}
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Folder className="size-5 shrink-0 fill-amber-400/30 text-amber-500 dark:text-amber-400" />
@@ -202,35 +162,29 @@ function GridCard({
         ) : (
           <div className="flex flex-col gap-2 p-2">
             <div className="flex items-center gap-2 pl-1">
-              <FileTypeIcon mimeType={doc?.mimeType} name={doc?.name} className="size-4 shrink-0" />
+              <FileTypeIcon name={doc?.name} className="size-4 shrink-0" />
               {name}
               {menu}
             </div>
             <div className="relative aspect-[4/3] rounded-lg bg-background">
               <button
                 type="button"
-                onClick={() => onPreview(item)}
+                onClick={openItem}
                 aria-label={`Preview ${item.name}`}
                 className="absolute inset-0 flex items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <FileTypeIcon mimeType={doc?.mimeType} name={doc?.name} className="size-12 opacity-80" />
+                <FileTypeIcon name={doc?.name} className="size-12 opacity-80" />
               </button>
               <span className="absolute top-2 left-2 flex">{select}</span>
-              {doc ? (
-                <DocumentStatusBadge
-                  status={doc.ocrStatus}
-                  className="pointer-events-none absolute right-2 bottom-2 text-[10px]"
-                />
-              ) : null}
             </div>
             <p className="px-1 text-[11px] text-muted-foreground">
-              {formatBytes(doc?.sizeBytes ?? 0)} · {formatRelative(item.updatedAt)}
+              {formatBytes(doc?.size_bytes ?? 0)} · {formatRelative(item.updated_at, tx)}
             </p>
           </div>
         )}
       </ContextMenuTrigger>
       <ContextMenuContent className="w-56">
-        <ContextMenuItems actions={actions} />
+        <ItemMenuItems context actions={actions} />
       </ContextMenuContent>
     </ContextMenu>
   );

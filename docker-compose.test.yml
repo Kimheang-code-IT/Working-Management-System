@@ -1,0 +1,24 @@
+# Backend tests, on their own throw-away database in memory. Needs no .env and never touches the real services.
+#
+#   docker compose -f docker-compose.test.yml run --build --rm test
+#   docker compose -f docker-compose.test.yml down
+name: wms-test
+
+services:
+  test-db:
+    image: postgres:18-alpine
+    environment: { POSTGRES_USER: wms, POSTGRES_DB: wms_test, POSTGRES_PASSWORD: test-only }
+    tmpfs: [/var/lib/postgresql]
+    command: ["postgres", "-c", "fsync=off"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "wms", "-d", "wms_test"]
+      interval: 1s
+      retries: 30
+
+  test:
+    image: wms/api:test
+    build: { context: backend, target: test }
+    environment:
+      WMS_ENVIRONMENT: test
+      WMS_DATABASE_URL: postgresql+psycopg://wms:test-only@test-db:5432/wms_test
+    depends_on: { test-db: { condition: service_healthy } }

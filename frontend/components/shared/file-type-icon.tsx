@@ -1,5 +1,4 @@
 import {
-  Folder,
   FolderClosed,
   FileText,
   Image,
@@ -9,17 +8,12 @@ import {
 import { cn } from "@/lib/utils";
 import { fileTypeBucket } from "@/lib/formatters";
 
-/**
- * Distinguishes the SOURCE file type (pdf/png/csv…) from the classified OCR
- * category (invoice/receipt/form) — spec §5.1.8.
- */
+/** Icon of a file by its name, or a folder. */
 export function FileTypeIcon({
-  mimeType,
   name,
   folder = false,
   className,
 }: {
-  mimeType?: string;
   name?: string;
   folder?: boolean;
   className?: string;
@@ -31,7 +25,7 @@ export function FileTypeIcon({
       />
     );
   }
-  const bucket = fileTypeBucket({ mimeType: mimeType ?? "", name: name ?? "" });
+  const bucket = fileTypeBucket(name ?? "");
   const Icon =
     bucket === "pdf"
       ? FileText
@@ -52,6 +46,4 @@ export function FileTypeIcon({
     />
   );
 }
-
-export { Folder };
 

@@ -1,5 +1,8 @@
+"use client";
+
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { useText } from "@/lib/preferences";
 import { Spinner } from "@/components/ui/spinner";
 
 /**
@@ -19,6 +22,7 @@ export function EmptyState({
   action?: ReactNode;
   className?: string;
 }) {
+  const tx = useText();
   return (
     <div
       className={cn(
@@ -28,9 +32,9 @@ export function EmptyState({
       role="status"
     >
       {icon ? <div className="text-muted-foreground opacity-60">{icon}</div> : null}
-      <h2 className="text-sm font-medium">{title}</h2>
+      <h2 className="text-sm font-medium">{tx(title)}</h2>
       {description ? (
-        <p className="max-w-sm text-sm text-muted-foreground">{description}</p>
+        <p className="max-w-sm text-sm text-muted-foreground">{tx(description)}</p>
       ) : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>
@@ -38,13 +42,14 @@ export function EmptyState({
 }
 
 export function LoadingState({ label = "Loading…" }: { label?: string }) {
+  const tx = useText();
   return (
     <div
       role="status"
       className="flex flex-col items-center justify-center gap-3 py-12 text-sm text-muted-foreground"
     >
       <Spinner className="size-6" />
-      {label}
+      {tx(label)}
     </div>
   );
 }

@@ -14,6 +14,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -78,6 +79,21 @@ NOTIFICATION_TYPES = (
 )
 
 
+# How attendance is taken. Checked by app.schemas.AttendanceSettings before it is stored.
+ATTENDANCE_DEFAULTS = {
+    "qr_enabled": False,
+    "qr_required": False,
+    "qr_mode": "dynamic",
+    "qr_interval_seconds": 30,
+    "gps_required": False,
+    "multiple_locations": False,
+    "latitude": None,
+    "longitude": None,
+    "radius_m": 150,
+    "allow_corrections": True,
+}
+
+
 class Workspace(Id, Stamps, Base):
     __tablename__ = "workspaces"
     name: Mapped[str] = mapped_column(String(80))
@@ -93,6 +109,7 @@ class WorkspaceSettings(Stamps, Base):
     locale: Mapped[str] = mapped_column(String(5), default="en")
     modules: Mapped[dict] = mapped_column(default=lambda: dict.fromkeys(MODULES, True))
     notifications: Mapped[dict] = mapped_column(default=lambda: dict.fromkeys(NOTIFICATION_TYPES, True))
+    attendance: Mapped[dict] = mapped_column(default=lambda: dict(ATTENDANCE_DEFAULTS))
     workspace: Mapped[Workspace] = relationship(back_populates="settings")
     __table_args__ = (one_of("locale", ("en", "km")),)
 
@@ -106,6 +123,8 @@ class User(Id, Stamps, Base):
     avatar_url: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    # May back up and restore the whole server, across workspaces. Only granted on the server itself.
+    is_system_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     preferences: Mapped[dict] = mapped_column(default=dict)
     last_login_at: Mapped[datetime | None]
     __table_args__ = (Index("uq_users_email_lower", text("lower(email)"), unique=True),)
@@ -322,28 +341,79 @@ class Task(Scoped, Base):
 # ── Attendance, leave and permission ────────────────────────────────────────
 
 
+class AttendanceStation(Scoped, Base):
+    """A place with an attendance QR code. Never deleted, only revoked, so past records keep their place.
+
+    No secret is stored: codes are signed with the server's key over the station and `key_version`. Raising the version
+    makes every earlier code, printed or on a screen, invalid.
+    """
+
+    __tablename__ = "attendance_stations"
+    name: Mapped[str] = mapped_column(String(80))
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
+    radius_m: Mapped[int | None] = mapped_column(Integer)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    revoked_at: Mapped[datetime | None]
+    key_version: Mapped[int] = mapped_column(Integer, default=1)
+    __table_args__ = (
+        Index(
+            "uq_attendance_stations_workspace_name",
+            "workspace_id",
+            text("lower(name)"),
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+        CheckConstraint("num_nonnulls(latitude, longitude) <> 1", name="position"),
+        CheckConstraint("latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180", name="range"),
+        CheckConstraint("radius_m BETWEEN 20 AND 5000", name="radius"),
+    )
+
+
 class AttendanceRecord(Scoped, Base):
-    """One row per employee and work day. Times are what happened; the schedule is copied so history never shifts."""
+    """One row per employee and work day. Only what happened is stored: lateness and hours are worked out from the
+    schedule of that day (schedules are never edited, a change adds a row) and the approved requests."""
 
     __tablename__ = "attendance_records"
     employee_id: Mapped[uuid.UUID] = fk("employees.id", "RESTRICT")
     work_date: Mapped[date]
     check_in_at: Mapped[datetime]
     check_out_at: Mapped[datetime | None]
-    scheduled_start: Mapped[datetime | None]  # null on a day off or holiday
-    scheduled_end: Mapped[datetime | None]
-    break_start: Mapped[datetime | None]
-    break_end: Mapped[datetime | None]
-    grace_minutes: Mapped[int] = mapped_column(Integer, default=0)
-    worked_minutes: Mapped[int] = mapped_column(Integer, default=0)
-    late_minutes: Mapped[int] = mapped_column(Integer, default=0)  # after approved leave/permission
-    early_minutes: Mapped[int] = mapped_column(Integer, default=0)
-    excused_minutes: Mapped[int] = mapped_column(Integer, default=0)
-    employee: Mapped[Employee] = relationship(lazy="joined")
+    check_in_station_id: Mapped[uuid.UUID | None] = fk("attendance_stations.id", "RESTRICT")
+    check_out_station_id: Mapped[uuid.UUID | None] = fk("attendance_stations.id", "RESTRICT")
     __table_args__ = (
         UniqueConstraint("employee_id", "work_date"),
         Index(None, "workspace_id", "work_date"),
         CheckConstraint("check_out_at IS NULL OR check_out_at > check_in_at", name="times"),
+    )
+
+
+class AttendanceScan(Id, Base):
+    """Every QR scan, also refused ones. Keeps the distance to the office, not where the person was."""
+
+    __tablename__ = "attendance_scans"
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id", "CASCADE")
+    employee_id: Mapped[uuid.UUID] = fk("employees.id", "RESTRICT")
+    station_id: Mapped[uuid.UUID | None] = fk("attendance_stations.id", "RESTRICT", index=True)
+    # Chosen by the phone for one scan, so sending it again after a lost answer changes nothing.
+    request_id: Mapped[uuid.UUID]
+    action: Mapped[str] = mapped_column(String(10))
+    result: Mapped[str] = mapped_column(String(30))  # "accepted" or the error code
+    distance_m: Mapped[int | None] = mapped_column(Integer)
+    accuracy_m: Mapped[int | None] = mapped_column(Integer)
+    ip: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    __table_args__ = (
+        Index(None, "employee_id", "created_at"),
+        Index(None, "workspace_id", "created_at"),
+        Index(
+            "uq_attendance_scans_accepted",
+            "employee_id",
+            "request_id",
+            unique=True,
+            postgresql_where=text("result = 'accepted'"),
+        ),
+        one_of("action", ("check_in", "check_out")),
     )
 
 
@@ -632,4 +702,105 @@ class AuditLog(Id, Base):
     __table_args__ = (
         Index(None, "workspace_id", "created_at"),
         Index(None, "workspace_id", "entity_type", "entity_id"),
+    )
+
+
+# ── Telegram ────────────────────────────────────────────────────────────────
+
+
+class TelegramSettings(Stamps, Base):
+    __tablename__ = "telegram_settings"
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id", "CASCADE", primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    bot_token: Mapped[str | None] = mapped_column(Text)  # encrypted, see core/crypto.py
+    bot_id: Mapped[int | None] = mapped_column(BigInteger)
+    bot_username: Mapped[str | None] = mapped_column(String(64))
+    language: Mapped[str] = mapped_column(String(5), default="en")
+    last_test_at: Mapped[datetime | None]  # the last one that worked
+    last_error: Mapped[str | None] = mapped_column(String(300))
+    # Where reading the bot's messages continues; only used while someone links an account.
+    update_offset: Mapped[int] = mapped_column(BigInteger, default=0)
+    __table_args__ = (one_of("language", ("en", "km", "both")),)
+
+
+class TelegramDestination(Scoped, Base):
+    __tablename__ = "telegram_destinations"
+    name: Mapped[str] = mapped_column(String(80))
+    chat_id: Mapped[str] = mapped_column(String(40))
+    topic_id: Mapped[int | None] = mapped_column(Integer)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    __table_args__ = (
+        Index("uq_telegram_destinations_workspace_name", "workspace_id", text("lower(name)"), unique=True),
+        Index(
+            "uq_telegram_destinations_default", "workspace_id", unique=True, postgresql_where=text("is_default")
+        ),
+    )
+
+
+class TelegramEventRule(Base):
+    """A choice that differs from the default. No destination means the default one."""
+
+    __tablename__ = "telegram_event_rules"
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id", "CASCADE", primary_key=True)
+    event: Mapped[str] = mapped_column(String(40), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    destination_id: Mapped[uuid.UUID | None] = fk("telegram_destinations.id", "SET NULL", index=True)
+
+
+class TelegramTemplate(Base):
+    __tablename__ = "telegram_templates"
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id", "CASCADE", primary_key=True)
+    event: Mapped[str] = mapped_column(String(40), primary_key=True)
+    en: Mapped[str | None] = mapped_column(String(1000))
+    km: Mapped[str | None] = mapped_column(String(1000))
+
+
+class TelegramAccount(Id, Base):
+    """A person's own chat with the bot."""
+
+    __tablename__ = "telegram_accounts"
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id", "CASCADE")
+    user_id: Mapped[uuid.UUID] = fk("users.id", "CASCADE", index=True)
+    chat_id: Mapped[str] = mapped_column(String(40))
+    username: Mapped[str | None] = mapped_column(String(64))
+    linked_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    blocked_at: Mapped[datetime | None]
+    __table_args__ = (UniqueConstraint("workspace_id", "user_id"), UniqueConstraint("workspace_id", "chat_id"))
+
+
+class TelegramLinkCode(Base):
+    """Proves to the bot who is writing. Works once, for ten minutes; only its hash is stored."""
+
+    __tablename__ = "telegram_link_codes"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id", "CASCADE")
+    user_id: Mapped[uuid.UUID] = fk("users.id", "CASCADE", index=True)
+    expires_at: Mapped[datetime]
+
+
+class TelegramOutbox(Id, Base):
+    """Messages to send, and afterwards the record of what happened to them."""
+
+    __tablename__ = "telegram_outbox"
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id", "CASCADE")
+    event: Mapped[str] = mapped_column(String(40))
+    destination_id: Mapped[uuid.UUID | None] = fk("telegram_destinations.id", "SET NULL", index=True)
+    user_id: Mapped[uuid.UUID | None] = fk("users.id", "CASCADE", index=True)  # personal messages only
+    destination_name: Mapped[str] = mapped_column(String(80))
+    chat_id: Mapped[str] = mapped_column(String(40))
+    topic_id: Mapped[int | None] = mapped_column(Integer)
+    body: Mapped[str] = mapped_column(Text)
+    dedupe_key: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime]
+    message_id: Mapped[int | None] = mapped_column(BigInteger)
+    error: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    sent_at: Mapped[datetime | None]
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "dedupe_key"),
+        Index(None, "workspace_id", "created_at"),
+        Index("ix_telegram_outbox_due", "next_attempt_at", postgresql_where=text("status IN ('pending', 'sending')")),
+        one_of("status", ("pending", "sending", "sent", "failed", "cancelled")),
     )

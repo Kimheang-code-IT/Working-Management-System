@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bell, CodeXml, Database, File, Globe, Palette, Settings, Shield, UserRound, X } from "lucide-react";
+import { Bell, Globe, Palette, Settings, Shield, UserRound, X } from "lucide-react";
 
 import {
   AlertDialog,
@@ -16,12 +16,13 @@ import {
 import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sidebar,
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -30,53 +31,52 @@ import {
 } from "@/components/ui/sidebar";
 import { AccountSection } from "@/components/settings/account-section";
 import { AppearanceSection } from "@/components/settings/appearance-section";
-import { DeveloperSection } from "@/components/settings/developer-section";
-import { DocumentsSection } from "@/components/settings/documents-section";
 import { NotificationsSection } from "@/components/settings/notifications-section";
-import { PrivacySection } from "@/components/settings/privacy-section";
 import { ProfileSection } from "@/components/settings/profile-section";
 import { RegionSection } from "@/components/settings/region-section";
+import { SectionHeader } from "@/components/settings/shared";
 import { useSettings } from "@/components/layout/settings";
-import { useT } from "@/lib/preferences";
+import { WORKSPACE_SECTIONS } from "@/features/settings/workspace-sections";
+import { useT, useText } from "@/lib/preferences";
+import { useAccess } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 /**
- * Personal Settings dialog (sidebar-13 pattern): a left menu with the eight
- * categories and a right panel that scrolls on its own. Opened from the
- * sidebar and the profile menu; there is no settings route. Platform
- * settings live under /admin/settings, workspace settings on their pages.
- *
- * Each section loads its own data and shows a skeleton, then content or an
- * error with Try again — the dialog never waits on a single global load,
- * and the close button always works.
+ * All settings in one dialog, laid out like the shadcn block "sidebar-13": a menu on the left and a panel that scrolls on
+ * its own. Everyone gets the personal group; the workspace group depends on the role.
  */
 
-const SECTIONS = [
+const PERSONAL = [
   { id: "profile", icon: UserRound },
   { id: "account", icon: Shield },
   { id: "appearance", icon: Palette },
   { id: "language", icon: Globe },
   { id: "notifications", icon: Bell },
-  { id: "documents", icon: File },
-  { id: "developer", icon: CodeXml },
-  { id: "privacy", icon: Database },
 ] as const;
-
-export type SettingsSectionId = (typeof SECTIONS)[number]["id"];
-
-const isSection = (value: string): value is SettingsSectionId => SECTIONS.some((s) => s.id === value);
 
 export function SettingsDialog() {
   const { setOpen, initialSection } = useSettings();
   const t = useT();
-  const [section, setSection] = React.useState<SettingsSectionId>(isSection(initialSection) ? initialSection : "profile");
+  const tx = useText();
+  const { can } = useAccess();
+  const workspace = WORKSPACE_SECTIONS.filter((s) => [s.permission].flat().some(can));
+  const groups = [
+    { label: tx("Personal"), items: PERSONAL.map(({ id, icon }) => ({ id: id as string, icon, label: t(`settings.${id}`) })) },
+    { label: tx("Workspace"), items: workspace.map(({ id, icon, label }) => ({ id, icon, label: tx(label) })) },
+  ].filter((group) => group.items.length);
+  const sections = groups.flatMap((group) => group.items);
+  const [chosen, setSection] = React.useState(initialSection);
+  // An unknown section, or one this role can't see, falls back to the profile.
+  const section = sections.some((s) => s.id === chosen) ? chosen : "profile";
+  const shared = workspace.find((s) => s.id === section);
   // Unsaved profile edits (the only form with an explicit Save).
   const profileDirty = React.useRef(false);
-  const [pending, setPending] = React.useState<{ kind: "close" } | { kind: "section"; to: SettingsSectionId } | null>(null);
+  const [pending, setPending] = React.useState<{ kind: "close" } | { kind: "section"; to: string } | null>(null);
   const contentRef = React.useRef<HTMLDivElement>(null);
 
-  const label = (id: SettingsSectionId) => t(`settings.${id}`);
+  const label = (id: string) => sections.find((s) => s.id === id)?.label ?? id;
 
-  const goTo = (to: SettingsSectionId) => {
+  const goTo = (to: string) => {
     if (to === section) return;
     if (profileDirty.current) {
       setPending({ kind: "section", to });
@@ -102,23 +102,25 @@ export function SettingsDialog() {
     else setOpen(false);
   };
 
-  const content =
+  const content = shared ? (
+    <>
+      <SectionHeader
+        title={tx(shared.label)}
+        description={shared.fill ? undefined : tx(can("settings.manage") ? "These settings apply to everyone." : "You can see these settings but not change them.")}
+      />
+      {shared.content}
+    </>
+  ) :
     section === "profile" ? (
       <ProfileSection dirtyRef={profileDirty} />
     ) : section === "account" ? (
-      <AccountSection onOpenSection={goTo} />
+      <AccountSection />
     ) : section === "appearance" ? (
       <AppearanceSection />
     ) : section === "language" ? (
       <RegionSection />
-    ) : section === "notifications" ? (
-      <NotificationsSection />
-    ) : section === "documents" ? (
-      <DocumentsSection />
-    ) : section === "developer" ? (
-      <DeveloperSection onNavigate={() => setOpen(false)} />
     ) : (
-      <PrivacySection />
+      <NotificationsSection />
     );
 
   return (
@@ -139,38 +141,46 @@ export function SettingsDialog() {
                 </div>
               </SidebarHeader>
               <SidebarContent>
-                <SidebarGroup>
-                  <SidebarGroupContent>
-                    <SidebarMenu aria-label={t("settings.section")}>
-                      {SECTIONS.map(({ id, icon: Icon }) => (
-                        <SidebarMenuItem key={id}>
-                          <SidebarMenuButton
-                            isActive={section === id}
-                            aria-current={section === id ? "page" : undefined}
-                            onClick={() => goTo(id)}
-                          >
-                            <Icon aria-hidden />
-                            <span>{label(id)}</span>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      ))}
-                    </SidebarMenu>
-                  </SidebarGroupContent>
-                </SidebarGroup>
+                {groups.map((group) => (
+                  <SidebarGroup key={group.label}>
+                    <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+                    <SidebarGroupContent>
+                      <SidebarMenu aria-label={group.label}>
+                        {group.items.map(({ id, icon: Icon, label }) => (
+                          <SidebarMenuItem key={id}>
+                            <SidebarMenuButton
+                              isActive={section === id}
+                              aria-current={section === id ? "page" : undefined}
+                              onClick={() => goTo(id)}
+                            >
+                              <Icon aria-hidden />
+                              <span>{label}</span>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        ))}
+                      </SidebarMenu>
+                    </SidebarGroupContent>
+                  </SidebarGroup>
+                ))}
               </SidebarContent>
             </Sidebar>
             <main className="flex min-h-0 min-w-0 flex-1 flex-col">
               <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
                 {/* Small screens: the category menu becomes a select. */}
-                <Select value={section} onValueChange={(v) => v && goTo(v as SettingsSectionId)}>
+                <Select value={section} onValueChange={(v) => v && goTo(v)}>
                   <SelectTrigger className="md:hidden" size="sm" aria-label={t("settings.section")}>
-                    <SelectValue>{(v: SettingsSectionId) => label(v)}</SelectValue>
+                    <SelectValue>{(v: string) => label(v)}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    {SECTIONS.map(({ id }) => (
-                      <SelectItem key={id} value={id}>
-                        {label(id)}
-                      </SelectItem>
+                    {groups.map((group) => (
+                      <SelectGroup key={group.label}>
+                        <SelectLabel>{group.label}</SelectLabel>
+                        {group.items.map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
                     ))}
                   </SelectContent>
                 </Select>
@@ -193,8 +203,8 @@ export function SettingsDialog() {
                   <X className="size-4" aria-hidden />
                 </Button>
               </header>
-              <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
-                <div className="mx-auto max-w-2xl">{content}</div>
+              <div ref={contentRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-4 md:p-6">
+                <div className={cn("w-full", shared && "flex flex-col gap-6", shared?.fill ? "min-h-0 flex-1 gap-4" : "mx-auto max-w-2xl")}>{content}</div>
               </div>
             </main>
           </SidebarProvider>

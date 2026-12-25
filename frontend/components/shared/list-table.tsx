@@ -1,11 +1,10 @@
 "use client"
 
 import * as React from "react"
+import { useVirtualizer } from "@tanstack/react-virtual"
 import {
   ArrowDown,
   ArrowUp,
-  CalendarDays,
-  Download,
   ListFilter,
   RotateCw,
   Search,
@@ -24,21 +23,25 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
+import { formatCount } from "@/lib/formatters"
+import { useText } from "@/lib/preferences"
 import { cn } from "@/lib/utils"
 
 /**
- * Reusable list table + header toolbar pieces, shared by Documents,
- * Requests, Audit, API keys, Members and Rules.
+ * Reusable list table + header toolbar pieces, shared by every module.
  *
  * Plain-table by design (no table library): columns are `{id, header, cell}`
  * objects; every extra (selection, sortable headers, row click, right-click
- * menu, quick actions on hover, "Show more") is opt-in through props.
+ * menu, actions column) is opt-in through props.
+ *
+ * There are no pages to click through. The table scrolls inside the space the
+ * page gives it, asks for more records near the end (`onLoadMore`), and draws
+ * only the rows around the visible part of long lists.
  */
 
 export type ListColumn<T> = {
@@ -107,67 +110,6 @@ export function StackedCell({
   )
 }
 
-const logTimeFormat = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
-  timeZone: "UTC",
-})
-
-/** "Dec 22, 01:45:03" — UTC so server and client render the same text. */
-export function formatLogTime(iso: string): string {
-  return logTimeFormat.format(new Date(iso))
-}
-
-// ── Date range ────────────────────────────────────────────────────────────
-
-export const RANGE_OPTIONS = [
-  { value: "1", label: "Last 24 hours" },
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "all", label: "All time" },
-] as const
-
-export type LogRange = (typeof RANGE_OPTIONS)[number]["value"]
-
-export function inRange(iso: string, range: LogRange, nowMs = Date.now()): boolean {
-  if (range === "all") return true
-  return new Date(iso).getTime() >= nowMs - Number(range) * 24 * 60 * 60 * 1000
-}
-
-export function RangeMenu({
-  value,
-  onChange,
-}: {
-  value: LogRange
-  onChange: (value: LogRange) => void
-}) {
-  const label = RANGE_OPTIONS.find((option) => option.value === value)?.label
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" aria-label="Date range" />}>
-        <CalendarDays className="size-4" />
-        {label}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuRadioGroup
-          value={value}
-          onValueChange={(next) => onChange(next as LogRange)}
-        >
-          {RANGE_OPTIONS.map((option) => (
-            <DropdownMenuRadioItem key={option.value} value={option.value}>
-              {option.label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
 // ── View (column visibility) ─────────────────────────────────────────────
 
 export function ViewMenu<T>({
@@ -179,15 +121,16 @@ export function ViewMenu<T>({
   hidden: Set<string>
   onHiddenChange: (hidden: Set<string>) => void
 }) {
+  const tx = useText()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="outline" aria-label="View options" />}>
         <ListFilter className="size-4" />
-        View
+        {tx("View")}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Columns</DropdownMenuLabel>
+          <DropdownMenuLabel>{tx("Columns")}</DropdownMenuLabel>
           {columns
             .filter((column) => column.header)
             .map((column) => (
@@ -202,7 +145,7 @@ export function ViewMenu<T>({
                   onHiddenChange(next)
                 }}
               >
-                {column.header}
+                {tx(column.header)}
               </DropdownMenuCheckboxItem>
             ))}
         </DropdownMenuGroup>
@@ -227,7 +170,7 @@ export function LogSearch({
   inputRef?: React.Ref<HTMLInputElement>
 }) {
   return (
-    <div className={cn("relative w-full sm:w-64", className)}>
+    <div data-list-search className={cn("relative w-full sm:w-64", className)}>
       <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         ref={inputRef}
@@ -239,15 +182,6 @@ export function LogSearch({
         className="pl-9"
       />
     </div>
-  )
-}
-
-export function ExportButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button variant="outline" onClick={onClick}>
-      <Download className="size-4" />
-      Export
-    </Button>
   )
 }
 
@@ -269,7 +203,8 @@ export function RefreshButton({
 
 // ── Table ────────────────────────────────────────────────────────────────
 
-const DEFAULT_PAGE_SIZE = 50
+/** Longer lists only draw the rows on screen and a few around them. */
+const DRAW_ALL_UP_TO = 100
 
 /** Clicks on these inside a row don't trigger `onRowClick`. */
 const INTERACTIVE = "a,button,input,label,select,textarea,[role=checkbox],[role=menuitem],[data-row-ignore]"
@@ -305,12 +240,13 @@ export type ListTableProps<T> = {
   onRowClick?: (row: T) => void
   /** Right-click menu content for a row (ContextMenuItem elements). */
   rowContextMenu?: (row: T) => React.ReactNode
-  /** Icon buttons shown on the right of a row while it's hovered or focused. */
+  /** Adds an "Actions" column at the end, usually with a RowMenu ("…"). */
   rowActions?: (row: T) => React.ReactNode
-  /** Client-side "Show more" step; `false` when the caller paginates. */
-  pageSize?: number | false
-  /** Rendered under the table inside the card (e.g. a pager). */
-  footer?: React.ReactNode
+} & Partial<ListProgress> & {
+  /** Rows of an earlier search or order, shown until the new ones arrive. */
+  stale?: boolean
+  /** Scrolls back to the top when it changes. */
+  listKey?: string | null
 }
 
 export function ListTable<T>({
@@ -336,27 +272,56 @@ export function ListTable<T>({
   onRowClick,
   rowContextMenu,
   rowActions,
-  pageSize = DEFAULT_PAGE_SIZE,
-  footer,
+  total,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+  stale = false,
+  listKey,
 }: ListTableProps<T>) {
-  const step = pageSize === false ? Number.POSITIVE_INFINITY : pageSize
-  // Reset "Show more" whenever the rows change (render-time reset).
-  const [limit, setLimit] = React.useState(step)
-  const [limitRows, setLimitRows] = React.useState(rows)
-  if (limitRows !== rows) {
-    setLimitRows(rows)
-    setLimit(step)
-  }
-
+  const tx = useText()
+  const scroller = React.useRef<HTMLDivElement>(null)
+  const tableRef = React.useRef<HTMLTableElement>(null)
   const selectable = Boolean(selected && onSelectedChange)
   const visible = columns.filter((column) => !hidden?.has(column.id))
-  const colCount = visible.length + (selectable ? 1 : 0)
+  const colCount = visible.length + (selectable ? 1 : 0) + (rowActions ? 1 : 0)
   const rowHeight = density === "compact" ? "h-[52px]" : "h-[72px]"
-  const shown = rows.slice(0, limit)
+  const windowed = rows.length > DRAW_ALL_UP_TO
 
-  const shownKeys = shown.map(rowKey)
-  const selectedShown = selectable ? shownKeys.filter((key) => selected!.has(key)).length : 0
-  const allSelected = selectedShown > 0 && selectedShown === shownKeys.length
+  React.useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0
+  }, [listKey])
+
+  // Column widths follow the rows that are drawn, so they would jump while scrolling: keep the first ones.
+  const columnIds = visible.map((column) => column.id).join()
+  React.useLayoutEffect(() => {
+    const [box, table] = [scroller.current, tableRef.current]
+    if (!windowed || !box || !table) return
+    const heads = [...table.querySelectorAll<HTMLElement>("thead th")]
+    const release = () => {
+      table.style.tableLayout = table.style.minWidth = ""
+      for (const head of heads) head.style.width = ""
+    }
+    let width = 0
+    const observer = new ResizeObserver(() => {
+      if (box.clientWidth === width) return
+      width = box.clientWidth
+      release()
+      const [full, sizes] = [table.offsetWidth, heads.map((head) => head.offsetWidth)]
+      heads.forEach((head, i) => (head.style.width = sizes[i] ? `${sizes[i]}px` : ""))
+      // Wider than the screen: stays wide and scrolls sideways.
+      table.style.minWidth = full > width ? `${full}px` : ""
+      table.style.tableLayout = "fixed"
+    })
+    observer.observe(box)
+    return () => {
+      observer.disconnect()
+      release()
+    }
+  }, [windowed, columnIds, listKey])
+
+  const selectedShown = selectable ? rows.reduce((n, row) => n + (selected!.has(rowKey(row)) ? 1 : 0), 0) : 0
+  const allSelected = selectedShown > 0 && selectedShown === rows.length
 
   const toggle = (key: string, on: boolean) => {
     const next = new Set(selected)
@@ -373,7 +338,7 @@ export function ListTable<T>({
     )
 
   const header = (column: ListColumn<T>) => {
-    if (!column.sortable || !onSortChange || !column.header) return column.header
+    if (!column.sortable || !onSortChange || !column.header) return tx(column.header)
     const active = sort?.id === column.id
     const Icon = active && sort?.direction === "desc" ? ArrowDown : ArrowUp
     return (
@@ -390,13 +355,13 @@ export function ListTable<T>({
           active && "text-foreground"
         )}
       >
-        {column.header}
+        {tx(column.header)}
         <Icon className={cn("size-3.5", !active && "opacity-0")} />
       </button>
     )
   }
 
-  const renderRow = (row: T) => {
+  const renderRow = (row: T, index: number, measure?: (node: HTMLElement | null) => void) => {
     const key = rowKey(row)
     const isSelected = selectable && selected!.has(key)
     const label = rowLabel?.(row) ?? key
@@ -411,27 +376,24 @@ export function ListTable<T>({
             />
           </td>
         ) : null}
-        {visible.map((column, index) => (
+        {visible.map((column) => (
           <td key={column.id} className={cn(cellPad(column), rowHeight, "py-2 align-middle")}>
-            {rowActions && index === visible.length - 1 ? (
-              <div className="relative flex items-center justify-end">
-                <div
-                  data-row-ignore
-                  className="pointer-events-none absolute right-full mr-1 flex items-center gap-0.5 rounded-lg opacity-0 transition-opacity max-md:hidden group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100"
-                >
-                  {rowActions(row)}
-                </div>
-                {column.cell(row)}
-              </div>
-            ) : (
-              column.cell(row)
-            )}
+            {column.cell(row)}
           </td>
         ))}
+        {rowActions ? (
+          <td data-row-ignore className={cn("w-20 pr-5 pl-2 text-right max-sm:sticky max-sm:right-0 max-sm:w-12 max-sm:bg-background max-sm:pr-2", rowHeight)}>
+            {rowActions(row)}
+          </td>
+        ) : null}
       </>
     )
 
     const rowProps = {
+      ref: measure,
+      "data-index": index,
+      // The header is row 1.
+      "aria-rowindex": index + 2,
       "aria-selected": selectable ? isSelected : undefined,
       tabIndex: onRowClick ? 0 : undefined,
       className: cn(
@@ -442,7 +404,9 @@ export function ListTable<T>({
       ),
       onClick: onRowClick
         ? (event: React.MouseEvent) => {
-            if ((event.target as HTMLElement).closest(INTERACTIVE)) return
+            const target = event.target as HTMLElement
+            // React also passes on clicks in dialogs and menus opened from the row.
+            if (!event.currentTarget.contains(target) || target.closest(INTERACTIVE)) return
             // Shift/Ctrl-click selects instead of opening (Drive-like).
             if (selectable && (event.metaKey || event.ctrlKey || event.shiftKey)) {
               toggle(key, !isSelected)
@@ -495,9 +459,10 @@ export function ListTable<T>({
             <Skeleton className="h-4 w-full max-w-32" />
           </td>
         ))}
+        {rowActions ? <td className={rowHeight} /> : null}
       </tr>
     ))
-  } else if (error || rows.length === 0) {
+  } else if (rows.length === 0) {
     body = (
       <tr>
         <td colSpan={colCount} className="px-5 py-16 text-center">
@@ -505,11 +470,11 @@ export function ListTable<T>({
             empty
           ) : (
             <>
-              <p className="text-sm font-medium">{error ? errorTitle : emptyTitle}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{error ?? emptyDescription}</p>
+              <p className="text-sm font-medium">{tx(error ? errorTitle : emptyTitle)}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{tx(error ?? emptyDescription)}</p>
               {error && onRetry ? (
                 <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>
-                  Try again
+                  {tx("Try again")}
                 </Button>
               ) : null}
             </>
@@ -518,19 +483,26 @@ export function ListTable<T>({
       </tr>
     )
   } else {
-    body = shown.map(renderRow)
+    body = windowed ? (
+      <WindowedRows rows={rows} rowKey={rowKey} rowHeight={density === "compact" ? 53 : 73} colCount={colCount} scroller={scroller} renderRow={renderRow} />
+    ) : (
+      rows.map((row, index) => renderRow(row, index))
+    )
   }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-muted/40">
       {/* Focusable so keyboard users can scroll it sideways. */}
       <div
+        ref={scroller}
+        data-list-scroll
         role="group"
         aria-label="Scrollable table"
+        aria-busy={loading || stale || loadingMore}
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="relative min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
-        <table className="w-full border-separate border-spacing-0 text-sm">
+        <table ref={tableRef} aria-rowcount={(total ?? rows.length) + 1} className={cn("w-full border-separate border-spacing-0 text-sm", stale && "opacity-60")}>
           <thead
             className={cn(
               "sticky top-0 z-10",
@@ -543,16 +515,16 @@ export function ListTable<T>({
                   <Checkbox
                     checked={allSelected}
                     indeterminate={selectedShown > 0 && !allSelected}
-                    disabled={shownKeys.length === 0}
+                    disabled={rows.length === 0}
                     onCheckedChange={(checked) => {
                       const next = new Set(selected)
-                      for (const key of shownKeys) {
+                      for (const key of rows.map(rowKey)) {
                         if (checked) next.add(key)
                         else next.delete(key)
                       }
                       onSelectedChange?.(next)
                     }}
-                    aria-label="Select all rows"
+                    aria-label={tx("Select all loaded rows")}
                   />
                 </th>
               ) : null}
@@ -568,14 +540,19 @@ export function ListTable<T>({
                       : undefined
                   }
                   className={cn(
-                    "text-left",
+                    column.align !== "right" && "text-left",
                     cellPad(column),
                     "h-11 font-normal whitespace-nowrap text-muted-foreground"
                   )}
                 >
-                  {column.header ? header(column) : <span className="sr-only">Actions</span>}
+                  {header(column)}
                 </th>
               ))}
+              {rowActions ? (
+                <th scope="col" className="h-11 w-20 pr-5 pl-2 text-right font-normal whitespace-nowrap text-muted-foreground max-sm:sticky max-sm:right-0 max-sm:w-12 max-sm:bg-muted">
+                  <span className="max-sm:sr-only">{tx("Actions")}</span>
+                </th>
+              ) : null}
             </tr>
           </thead>
           <tbody
@@ -589,62 +566,116 @@ export function ListTable<T>({
             {body}
           </tbody>
         </table>
-        {rows.length > limit ? (
-          <div className="flex justify-center border-t bg-background p-3">
-            <Button variant="ghost" size="sm" onClick={() => setLimit((n) => n + step)}>
-              Show more ({rows.length - limit} remaining)
-            </Button>
-          </div>
-        ) : null}
+        {onLoadMore ? <LoadMore rows={rows} active={hasMore && !loadingMore && !error} onLoadMore={onLoadMore} /> : null}
       </div>
-      {footer}
+      <ListFooter rows={rows} total={total ?? rows.length} hasMore={hasMore} loadingMore={loadingMore || stale} error={error} onRetry={onRetry} />
     </div>
   )
 }
 
-/** Simple "1–50 of 120 · ‹ ›" pager for server-paginated lists. */
-export function ListPager({
-  page,
-  pageSize,
-  total,
-  onPageChange,
-}: {
-  page: number
-  pageSize: number
-  total: number
-  onPageChange: (page: number) => void
+// ── Long lists ───────────────────────────────────────────────────────────
+
+type RenderRow<T> = (row: T, index: number, measure?: (node: HTMLElement | null) => void) => React.ReactNode
+
+/** Skipped while scrolling: only a change of the table itself gives a new `render`. */
+const DrawnRow = React.memo(function DrawnRow({ row, index, measure, render }: {
+  row: unknown
+  index: number
+  measure: (node: HTMLElement | null) => void
+  render: RenderRow<never>
 }) {
-  const pages = Math.max(1, Math.ceil(total / pageSize))
-  if (total <= pageSize) return null
-  const from = (page - 1) * pageSize + 1
-  const to = Math.min(total, page * pageSize)
+  return render(row as never, index, measure)
+})
+
+/** The rows around the visible part, with empty space in place of the others. Keeps scrolling out of the table's state. */
+function WindowedRows<T>({ rows, rowKey, rowHeight, colCount, scroller, renderRow }: {
+  rows: T[]
+  rowKey: (row: T) => string
+  rowHeight: number
+  colCount: number
+  scroller: React.RefObject<HTMLDivElement | null>
+  renderRow: RenderRow<T>
+}) {
+  // eslint-disable-next-line react-hooks/incompatible-library -- DrawnRow only gets measureElement, which never changes
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => rowHeight,
+    getItemKey: (index) => rowKey(rows[index]),
+    overscan: 10,
+  })
+  const drawn = virtualizer.getVirtualItems()
+  const space = (height: number) =>
+    height > 0 ? <tr aria-hidden><td colSpan={colCount} className="border-0! p-0" style={{ height }} /></tr> : null
   return (
-    <div className="flex items-center justify-end gap-3 border-t bg-background px-5 py-2 text-sm text-muted-foreground">
-      <span className="tabular-nums">
-        {from}–{to} of {total}
-      </span>
-      <div className="flex gap-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
-        >
-          Previous
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={page >= pages}
-          onClick={() => onPageChange(page + 1)}
-        >
-          Next
-        </Button>
-      </div>
-    </div>
+    <>
+      {space(drawn[0]?.start ?? 0)}
+      {drawn.map((item) => (
+        <DrawnRow key={item.key} row={rows[item.index]} index={item.index} measure={virtualizer.measureElement} render={renderRow} />
+      ))}
+      {space(virtualizer.getTotalSize() - (drawn.at(-1)?.end ?? 0))}
+    </>
   )
 }
 
-// Back-compat names used by the Logs pages.
-export { ListTable as LogTable }
-export type { ListColumn as LogColumn, ListTone as LogTone }
+// ── Loading more ─────────────────────────────────────────────────────────
+
+/** How far a list is loaded. `useList` provides all of it in `list.table`. */
+export type ListProgress = {
+  /** All matching records; without it the rows are all there is. */
+  total: number
+  hasMore: boolean
+  loadingMore: boolean
+  onLoadMore: () => void
+}
+
+/** Goes at the end of a scrolling element marked `data-list-scroll` and asks for more shortly before it is reached. */
+export function LoadMore({ rows, active, onLoadMore }: { rows: unknown[]; active: boolean; onLoadMore: () => void }) {
+  const end = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    if (!active || !end.current) return
+    // Set up again for every batch: when that didn't fill the space, the next one follows.
+    const observer = new IntersectionObserver((entries) => entries.some((entry) => entry.isIntersecting) && onLoadMore(), {
+      root: end.current.closest("[data-list-scroll]"),
+      rootMargin: "0px 0px 600px 0px",
+    })
+    observer.observe(end.current)
+    return () => observer.disconnect()
+  }, [rows, active, onLoadMore])
+  return <div ref={end} aria-hidden className="h-px" />
+}
+
+/** Always visible under a list: how many records are loaded, and what is happening. */
+export function ListFooter({ rows, total, hasMore, loadingMore, error, onRetry }: {
+  rows: unknown[]
+  total: number
+  hasMore: boolean
+  loadingMore: boolean
+  error?: string | null
+  onRetry?: () => void
+}) {
+  const tx = useText()
+  if (!rows.length) return null
+  return (
+    <div className="flex min-h-10 items-center justify-between gap-3 border-t bg-background px-5 py-1 text-sm text-muted-foreground">
+      <span className="whitespace-nowrap tabular-nums">
+        {formatCount(rows.length)} {tx("of")} {formatCount(total)} {tx(total === 1 ? "record" : "records")}
+      </span>
+      <span role="status" className="flex min-w-0 items-center gap-2">
+        {error ? (
+          <>
+            <span className="truncate text-destructive" title={tx(error)}>{tx(error)}</span>
+            {onRetry ? <Button variant="outline" size="sm" onClick={onRetry}>{tx("Try again")}</Button> : null}
+          </>
+        ) : loadingMore ? (
+          <>
+            <Spinner aria-hidden className="size-4" />
+            {tx("Loading…")}
+          </>
+        ) : hasMore ? null : (
+          tx("End of list")
+        )}
+      </span>
+    </div>
+  )
+}

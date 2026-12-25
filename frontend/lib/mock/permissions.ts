@@ -20,6 +20,7 @@ export const CATALOGUE: Record<string, [string, boolean]> = {
   "attendance.view": ["See attendance", true],
   "attendance.create": ["Check in and out", false],
   "attendance.edit": ["Correct attendance", true],
+  "attendance.manage": ["Manage QR stations", false],
   "requests.view": ["See leave and permission requests", true],
   "requests.create": ["Submit requests", false],
   "requests.approve": ["Approve, reject and cancel requests", true],
@@ -42,6 +43,16 @@ export const CATALOGUE: Record<string, [string, boolean]> = {
   "settings.view": ["See workspace settings", false],
   "settings.manage": ["Change workspace settings", false],
   "audit.view": ["See the audit history", false],
+  "telegram.manage": ["Set up Telegram and its destinations", false],
+  "telegram.events": ["Choose Telegram events and texts", false],
+  "telegram.logs": ["See Telegram deliveries", false],
+  "telegram.retry": ["Send failed Telegram messages again", false],
+  "backups.view": ["See backups (system administrators only)", false],
+  "backups.create": ["Make backups (system administrators only)", false],
+  "backups.download": ["Download backups (system administrators only)", false],
+  "backups.delete": ["Delete backups (system administrators only)", false],
+  "backups.restore": ["Restore the system (system administrators only)", false],
+  "backups.manage": ["Change backup settings (system administrators only)", false],
 };
 
 export const RANK: Record<Scope, number> = { own: 0, team: 1, all: 2 };

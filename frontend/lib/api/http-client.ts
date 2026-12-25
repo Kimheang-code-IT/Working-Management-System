@@ -33,7 +33,7 @@ export class ApiHttpError extends Error {
 export type HttpRequest = {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   query?: Record<string, string | number | boolean | undefined | null>;
-  /** Sent as JSON; FormData is sent as a multipart upload. */
+  /** Sent as JSON; FormData is sent as a multipart upload and a file as it is. */
   body?: unknown;
   /** Extra request headers (e.g. the reauthentication grant). */
   headers?: Record<string, string>;
@@ -102,6 +102,7 @@ export function createHttpClient(config: HttpClientConfig) {
     }
 
     const multipart = options.body instanceof FormData;
+    const file = options.body instanceof Blob;
     let response: Response;
     try {
       response = await doFetch(url.toString(), {
@@ -109,12 +110,12 @@ export function createHttpClient(config: HttpClientConfig) {
         credentials: "include",
         headers: {
           Accept: "application/json",
-          ...(options.body !== undefined && !multipart ? { "Content-Type": "application/json" } : {}),
+          ...(options.body !== undefined && !multipart ? { "Content-Type": file ? "application/octet-stream" : "application/json" } : {}),
           ...csrfHeader(options.method),
           ...options.headers,
         },
-        body: multipart
-          ? (options.body as FormData)
+        body: multipart || file
+          ? (options.body as FormData | Blob)
           : options.body !== undefined
             ? JSON.stringify(options.body)
             : undefined,

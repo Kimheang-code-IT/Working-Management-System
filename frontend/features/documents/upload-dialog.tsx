@@ -12,28 +12,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
 import { Upload, X, CircleAlert, File } from "lucide-react";
 import { DOCUMENT_EXTENSIONS, UPLOAD_LIMITS } from "@/lib/config/env";
-import { getApi } from "@/lib/api/api-client";
-import { canRunOcr, fileExtension, formatBytes } from "@/lib/formatters";
-import type { Document } from "@/lib/types";
+import { api, errorMessageOf } from "@/lib/api/api-client";
+import { fileExtension, formatBytes } from "@/lib/formatters";
+import { useText } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 
-/**
- * Upload flow (spec §5.5): drag & drop + file picker, accepted extension and
- * size limit, per-file progress and explicit errors, optional auto-OCR queue.
- * Browser files live as in-memory object URLs only; refresh loses them and
- * the dialog says so.
- */
+/** Drag and drop or pick several files; each is checked, sent on its own and shows its own problem. */
 
 type PendingFile = {
   id: string;
   file: File;
-  objectUrl: string;
   error?: string;
   progress: number;
-  uploaded?: Document;
+  uploaded?: boolean;
 };
 
 function validateFile(file: File): string | undefined {
@@ -52,7 +45,6 @@ function toPending(files: File[]): PendingFile[] {
   return files.map((file) => ({
     id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`,
     file,
-    objectUrl: URL.createObjectURL(file),
     error: validateFile(file),
     progress: 0,
   }));
@@ -62,13 +54,11 @@ export function UploadDialog({
   open,
   onOpenChange,
   parentId,
-  defaultAutoRun,
   initialFiles,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   parentId: string | null;
-  defaultAutoRun: boolean;
   /** Files dropped onto the Documents page; remount (key) to apply new ones. */
   initialFiles?: File[];
 }) {
@@ -77,7 +67,7 @@ export function UploadDialog({
       ? toPending(initialFiles.slice(0, UPLOAD_LIMITS.maxFilesPerBatch))
       : [],
   );
-  const [autoRun, setAutoRun] = React.useState(defaultAutoRun);
+  const tx = useText();
   const [uploading, setUploading] = React.useState(false);
   const [dragActive, setDragActive] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -103,80 +93,57 @@ export function UploadDialog({
   const [lastOpen, setLastOpen] = React.useState(open);
   if (open !== lastOpen) {
     setLastOpen(open);
-    if (open) {
-      setPendingFiles([]);
-      setAutoRun(defaultAutoRun);
-    }
+    if (open) setPendingFiles([]);
   }
 
   const removeFile = (id: string) => {
-    setPendingFiles((prev) => {
-      const found = prev.find((f) => f.id === id);
-      if (found) URL.revokeObjectURL(found.objectUrl);
-      return prev.filter((f) => f.id !== id);
-    });
+    setPendingFiles((prev) => prev.filter((f) => f.id !== id));
   };
 
   const startUpload = async () => {
-    const valid = pendingFiles.filter((f) => !f.error);
+    const valid = pendingFiles.filter((f) => !f.error && !f.uploaded);
     if (valid.length === 0) {
       showProblem("No valid files to upload. Remove the rejected files first.");
       return;
     }
     setUploading(true);
-    const uploadedDocs: Document[] = [];
+    let failed = 0;
     try {
       for (const entry of valid) {
         setPendingFiles((prev) => prev.map((f) => (f.id === entry.id ? { ...f, progress: 50 } : f)));
         try {
-          const doc = await getApi().documents.upload({
-            name: entry.file.name,
-            mimeType: entry.file.type,
-            sizeBytes: entry.file.size,
-            parentId,
-            source: "upload",
-            file: entry.file,
-            objectUrl: entry.objectUrl,
-          });
-          uploadedDocs.push(doc);
+          const form = new FormData();
+          form.append("file", entry.file);
+          if (parentId) form.append("parent_id", parentId);
+          await api.post("/documents", form);
           setPendingFiles((prev) =>
-            prev.map((f) => (f.id === entry.id ? { ...f, uploaded: doc } : f)),
+            prev.map((f) => (f.id === entry.id ? { ...f, uploaded: true } : f)),
           );
-          if (autoRun && canRunOcr(doc)) {
-            await getApi().ocr.start(doc.id);
-          }
         } catch (err) {
+          failed += 1;
           setPendingFiles((prev) =>
             prev.map((f) =>
               f.id === entry.id
-                ? { ...f, error: err instanceof Error ? err.message : "Upload failed." }
+                ? { ...f, error: errorMessageOf(err) }
                 : f,
             ),
           );
         }
       }
-      const failed = valid.length - uploadedDocs.length;
-      if (uploadedDocs.length > 0) {
-        if (failed > 0) {
-          showProblem(`${failed} file(s) could not be uploaded. Try them again.`);
-        }
-        onOpenChange(false);
-      } else if (failed > 0) {
-        showProblem("Uploads failed — check the errors shown for each file.");
-      }
+      // Files with a problem stay in the list, so the dialog stays open for them.
+      if (!failed) onOpenChange(false);
     } finally {
       setUploading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => !uploading && onOpenChange(next)}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Upload files</DialogTitle>
+          <DialogTitle>{tx("Upload files")}</DialogTitle>
           <DialogDescription>
-            Up to {formatBytes(UPLOAD_LIMITS.maxFileBytes)} each. Files chosen from your device
-            preview for this session only and are lost on refresh.
+            {tx("Files are private until you share them. Largest file:")} {formatBytes(UPLOAD_LIMITS.maxFileBytes)}
           </DialogDescription>
         </DialogHeader>
 
@@ -207,9 +174,9 @@ export function UploadDialog({
           }}
         >
           <Upload className="size-6 text-muted-foreground" />
-          <p className="text-sm font-medium">Drop files here or click to browse</p>
+          <p className="text-sm font-medium">{tx("Drop files here or click to browse")}</p>
           <p className="text-xs text-muted-foreground">
-            PDF, images, Excel, Word, PowerPoint, text, JSON, audio or video
+            {tx("PDF, images, Excel, Word, PowerPoint, text, audio or video")}
           </p>
           <input
             ref={inputRef}
@@ -269,22 +236,12 @@ export function UploadDialog({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Switch id="upload-auto-ocr" checked={autoRun} onCheckedChange={setAutoRun} />
-            <label htmlFor="upload-auto-ocr" className="text-sm">
-              Run OCR after upload{" "}
-              <span className="text-xs text-muted-foreground">(PDF, PNG and JPEG only)</span>
-            </label>
-          </div>
-        </div>
-
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={uploading}>
-            Cancel
+            {tx("Cancel")}
           </Button>
-          <Button onClick={() => void startUpload()} disabled={uploading || pendingFiles.every((f) => f.error)}>
-            {uploading ? "Uploading…" : `Upload ${pendingFiles.filter((f) => !f.error).length || ""} file(s)`}
+          <Button onClick={() => void startUpload()} disabled={uploading || pendingFiles.every((f) => f.error || f.uploaded)}>
+            {uploading ? tx("Uploading…") : `${tx("Upload")} (${pendingFiles.filter((f) => !f.error && !f.uploaded).length})`}
           </Button>
         </DialogFooter>
       </DialogContent>

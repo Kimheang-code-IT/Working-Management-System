@@ -61,11 +61,34 @@ export type AttendanceDay = {
   employee: Ref & { code: string }; date: IsoDate; status: DayStatus
   check_in_at: IsoDateTime | null; check_out_at: IsoDateTime | null
   worked_minutes: number; late_minutes: number; early_minutes: number; excused_minutes: number
+  /** Names of the QR stations that were scanned; null when a button or a correction set the time. */
+  check_in_station: string | null; check_out_station: string | null
   note: string | null; corrected: boolean; can_correct: boolean
 }
+export type AttendanceAction = "check_in" | "check_out"
 export type AttendanceToday = {
-  day: AttendanceDay | null; can_check_in: boolean; can_check_out: boolean; reason: string | null
+  day: AttendanceDay | null; reason: string | null
+  /** What the next scan does; null when nothing is left to do today. */
+  next_action: AttendanceAction | null
+  /** Whether the buttons work, so false while a QR scan is required. */
+  can_check_in: boolean; can_check_out: boolean
+  qr: { enabled: boolean; required: boolean; gps_required: boolean }
   schedule: { start_time: string; end_time: string } | null
+}
+export type AttendanceSummary = {
+  expected: number; present: number; late: number; on_leave: number; absent: number
+  /** Whether this person may correct or add days at all. */
+  can_record: boolean
+}
+export type ScanResult = { action: AttendanceAction; station: string; day: AttendanceDay }
+export type AttendanceStation = {
+  id: Id; name: string; status: "enabled" | "disabled" | "revoked"
+  latitude: number | null; longitude: number | null; radius_m: number | null
+  last_scan_at: IsoDateTime | null; created_at: IsoDateTime
+}
+export type StationDisplay = {
+  workspace: string; station: string; mode: "static" | "dynamic"; code: string
+  expires_at: IsoDateTime | null; refresh_seconds: number | null
 }
 export type AttendanceCorrection = {
   id: Id; old_check_in_at: IsoDateTime | null; old_check_out_at: IsoDateTime | null
@@ -147,7 +170,13 @@ export type CreatedUser = UserAccount & { temporary_password: string }
 
 export type WorkspaceSettings = {
   name: string; logo_url: string | null; timezone: string; locale: "en" | "km"
-  modules: Record<ModuleKey, boolean>; notifications: Record<NotificationType, boolean>
+  modules: Record<ModuleKey, boolean>; notifications: Record<NotificationType, boolean>; attendance: AttendanceSettings
+}
+export type AttendanceSettings = {
+  qr_enabled: boolean; qr_required: boolean; qr_mode: "static" | "dynamic"; qr_interval_seconds: number
+  gps_required: boolean; multiple_locations: boolean
+  latitude: number | null; longitude: number | null; radius_m: number
+  allow_corrections: boolean
 }
 export type WorkSchedule = {
   id: Id; effective_from: IsoDate; start_time: string; end_time: string; break_start: string | null; break_end: string | null
@@ -159,3 +188,60 @@ export type AuditEntry = {
   id: Id; actor: string; action: string; entity_type: string; entity_label: string
   changes: Record<string, [string | null, string | null]> | null; reason: string | null; created_at: IsoDateTime
 }
+
+// ── Backup & restore ─────────────────────────────────────────────────────────
+
+export type BackupStatus = "queued" | "running" | "checking" | "completed" | "incomplete" | "failed" | "damaged"
+export type Backup = {
+  id: Id; name: string; type: "manual" | "automatic" | "safety" | "uploaded"; kind: "full" | "database"; status: BackupStatus
+  size_bytes: number | null; created_at: IsoDateTime; finished_at: IsoDateTime | null; created_by: string; error: string | null
+  offsite: "copied" | "failed" | null; checked_at: IsoDateTime | null
+  info: {
+    records?: number; files?: number; files_bytes?: number; postgres?: number; revision?: string; problem_count?: number; problems?: string[]
+    /** Why this server can't restore it. Known after a check. */
+    incompatible?: string | null
+  }
+}
+export type JobProgress = {
+  id: Id; kind: "backup" | "check" | "restore" | "undo"; status: "queued" | "running" | "succeeded" | "failed"
+  phase: string | null; progress: number; error: string | null
+}
+export type BackupJob = JobProgress & {
+  backup_id: Id | null; backup_name: string | null; created_at: IsoDateTime; finished_at: IsoDateTime | null; created_by: string; can_undo: boolean
+  /** Only in the answer for one job. */
+  safety_backup?: string | null; log?: { at: IsoDateTime; message: string }[]
+}
+export type BackupOverview = {
+  /** False without an encryption key on the server. */
+  available: boolean; worker_online: boolean; offsite_available: boolean
+  last_success_at: IsoDateTime | null; last_status: BackupStatus | null; total: number; size_bytes: number; free_bytes: number
+  next_run_at: IsoDateTime | null; active_job: BackupJob | null
+}
+export type BackupSchedule = {
+  enabled: boolean; frequency: "daily" | "weekly" | "monthly"
+  /** 1 = Monday */
+  weekday: number; day: number; time: string; timezone: string
+  retention_days: number; include_documents: boolean; offsite: boolean; next_run_at: IsoDateTime | null
+}
+
+// ── Telegram ─────────────────────────────────────────────────────────────────
+
+export type TelegramDestination = { id: Id; name: string; chat_id: string; topic_id: number | null; is_default: boolean }
+export type TelegramConfiguration = {
+  available: boolean; enabled: boolean
+  /** The token itself is never sent back. */
+  has_token: boolean; bot_username: string | null; language: "en" | "km" | "both"; status: "not_set_up" | "connected" | "error"
+  last_test_at: IsoDateTime | null; last_error: string | null; destinations: TelegramDestination[]
+}
+export type TelegramTestResult = { bot_username: string; destinations: { name: string; ok: boolean; message: string }[] }
+export type TelegramEvents = {
+  destinations: { id: Id; name: string; is_default: boolean }[]
+  /** Without a destination an event goes to the default one. */
+  events: { event: string; group: string; enabled: boolean; destination_id: Id | null }[]
+}
+export type TelegramTemplate = { event: string; group: string; variables: string[]; customised: boolean; en: string; km: string }
+export type TelegramDelivery = {
+  id: Id; event: string; destination: string; status: "pending" | "sending" | "sent" | "failed" | "cancelled"
+  attempts: number; error: string | null; created_at: IsoDateTime; sent_at: IsoDateTime | null
+}
+export type TelegramAccount = { available: boolean; linked: boolean; blocked: boolean; username: string | null; linked_at: IsoDateTime | null }

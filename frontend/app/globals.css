@@ -188,25 +188,8 @@ html[data-reduce-motion="true"] *::after {
     }
 }
 
-/* AI assistant icon: the eyes close and open. */
-.assistant-eye {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: assistant-blink 4s ease-in-out infinite;
-}
-
-@keyframes assistant-blink {
-    0%, 42%, 54%, 92%, 100% {
-        transform: scaleY(1);
-    }
-    46%, 50%, 96% {
-        transform: scaleY(0.2);
-    }
-}
-
 @media (prefers-reduced-motion: reduce) {
-    .shimmer-text,
-    .assistant-eye {
+    .shimmer-text {
         animation: none;
     }
 }
@@ -256,19 +239,9 @@ html[data-reduce-motion="true"] *::after {
     #17181d;
 }
 
-/* A new assistant answer: the lines of its cards appear one after another. */
-@keyframes assistant-line {
-  from { opacity: 0; transform: translateY(4px); }
+/* Time left of a changing attendance code (features/attendance/station-screen.tsx). */
+@keyframes qr-time {
+  to {
+    transform: scaleX(0);
+  }
 }
-[data-streaming] .assistant-lines > * { animation: assistant-line 250ms ease-out backwards; }
-[data-streaming] .assistant-lines > :nth-child(2) { animation-delay: 80ms; }
-[data-streaming] .assistant-lines > :nth-child(3) { animation-delay: 160ms; }
-[data-streaming] .assistant-lines > :nth-child(4) { animation-delay: 240ms; }
-[data-streaming] .assistant-lines > :nth-child(5) { animation-delay: 320ms; }
-[data-streaming] .assistant-lines > :nth-child(6) { animation-delay: 400ms; }
-[data-streaming] .assistant-lines > :nth-child(7) { animation-delay: 480ms; }
-[data-streaming] .assistant-lines > :nth-child(8) { animation-delay: 560ms; }
-[data-streaming] .assistant-lines > :nth-child(9) { animation-delay: 640ms; }
-[data-streaming] .assistant-lines > :nth-child(10) { animation-delay: 720ms; }
-[data-streaming] .assistant-lines > :nth-child(11) { animation-delay: 800ms; }
-[data-streaming] .assistant-lines > :nth-child(n + 12) { animation-delay: 880ms; }

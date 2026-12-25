@@ -1,5 +1,6 @@
 import logging
 import uuid
+from collections.abc import Callable
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -55,6 +56,8 @@ CONSTRAINTS = {
     "uq_leave_types_workspace_name": ("name", "A leave type with this name already exists."),
     "uq_roles_workspace_name": ("name", "A role with this name already exists."),
     "uq_holidays_workspace_id_date": ("date", "There is already a holiday on this date."),
+    "uq_attendance_stations_workspace_name": ("name", "A station with this name already exists."),
+    "uq_telegram_destinations_workspace_name": ("name", "A destination with this name already exists."),
     "uq_folders_sibling_name": ("name", "A folder with this name already exists here."),
     "uq_attendance_records_employee_id_work_date": (None, "Attendance is already recorded for this day."),
     "ck_leave_balances_not_overdrawn": (None, "There aren't enough leave days left."),
@@ -62,7 +65,9 @@ CONSTRAINTS = {
 }
 
 
-def install(app: FastAPI) -> None:
+def install(app: FastAPI, closed: Callable[[str], bool]) -> None:
+    """`closed` tells which addresses are out of use right now."""
+
     def reply(request: Request, status: int, code: str, message: str, fields=None) -> JSONResponse:
         detail = ErrorDetail(code=code, message=message, fields=fields, request_id=request.state.request_id)
         return JSONResponse({"error": detail.model_dump(exclude_none=True)}, status)
@@ -71,7 +76,12 @@ def install(app: FastAPI) -> None:
     async def request_id(request: Request, call_next):
         request.state.request_id = uuid.uuid4().hex[:12]
         try:
-            response = await call_next(request)
+            if closed(request.url.path):
+                message = "The system is being restored. Try again in a few minutes."
+                response = reply(request, 503, "maintenance", message)
+                response.headers["Retry-After"] = "30"
+            else:
+                response = await call_next(request)
         except Exception:
             log.exception("Unhandled error %s %s [%s]", request.method, request.url.path, request.state.request_id)
             response = reply(request, 500, "server_error", "Something went wrong. Try again.")

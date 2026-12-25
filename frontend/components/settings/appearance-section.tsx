@@ -185,7 +185,7 @@ function AppearanceForm() {
         <SettingRow
           label={t("appearance.sidebar")}
           htmlFor="pref-sidebar"
-          description="Used each time you open SmartOCR; you can still toggle it any time (Ctrl+B)."
+          description="Used each time you open the app; you can still toggle it any time (Ctrl+B)."
         >
           <Select value={a.sidebar} onValueChange={(v) => v && void save({ appearance: { sidebar: v as (typeof SIDEBAR_STATES)[number] } })}>
             <SelectTrigger id="pref-sidebar" className="w-40">

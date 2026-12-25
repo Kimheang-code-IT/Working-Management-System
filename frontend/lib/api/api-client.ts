@@ -54,13 +54,14 @@ export function clearApiCache(): void {
   cache.clear();
 }
 
-const keyOf = (path: string, query?: Query) =>
+export const keyOf = (path: string, query?: Query) =>
   `${path}?${JSON.stringify(Object.entries(query ?? {}).filter(([, value]) => value !== undefined && value !== null && value !== ""))}`;
 
-function read<T>(path: string, query?: Query): Entry {
+/** One request per address and data version, however many screens ask. `fresh` skips what is remembered. */
+export function read<T>(path: string, query?: Query, fresh = false): Entry {
   const key = keyOf(path, query);
   const hit = cache.get(key);
-  if (hit && hit.version === getDataVersion() && Date.now() - hit.at < MAX_AGE_MS) return hit;
+  if (!fresh && hit && hit.version === getDataVersion() && Date.now() - hit.at < MAX_AGE_MS) return hit;
   if (cache.size > 300) cache.clear();
   const entry: Entry = { promise: api.get<T>(path, query), at: Date.now(), version: getDataVersion() };
   cache.set(key, entry);
@@ -79,6 +80,12 @@ export function useDataVersion(): number {
 export function refreshQueries(): void {
   clearApiCache();
   bumpVersion();
+}
+
+/** The same for timers, when nothing is known to have changed. Very long lists skip it. */
+export function lookForNews(): void {
+  clearApiCache();
+  bumpVersion(true);
 }
 
 export type QueryState<T> = { data: T | undefined; error: string | undefined; status: number | undefined; loading: boolean };
@@ -150,6 +157,17 @@ export function useAction(): { pending: boolean; run: (action: () => Promise<unk
     }
   }, []);
   return { pending, run };
+}
+
+/** Saves a file that may be too large for the browser's memory: the real API sends it straight to the disk. */
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  if (RUNTIME.mode === "mock") return saveBlob(await api.blob(path), filename);
+  const link = document.createElement("a");
+  link.href = `${RUNTIME.apiBaseUrl}${PREFIX}${path}`;
+  // A new tab closes by itself when the download starts, and shows the reason if it can't.
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.click();
 }
 
 export function saveBlob(blob: Blob, filename: string): void {

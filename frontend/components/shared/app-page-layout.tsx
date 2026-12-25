@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+
+import { PageHeaderProvider } from "@/components/shared/page-header";
 import { cn } from "@/lib/utils";
 
 /**
@@ -40,7 +42,7 @@ export function AppPageLayout({
           contentClassName,
         )}
       >
-        {children}
+        <PageHeaderProvider>{children}</PageHeaderProvider>
       </div>
 
       {footer ? (

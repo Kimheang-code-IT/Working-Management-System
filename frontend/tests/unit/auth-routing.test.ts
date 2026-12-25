@@ -1,28 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import {
-  parseSessionRole,
-  resolveRedirect,
-  routeAfterLogin,
-  safeNextPath,
-  sessionRoleOf,
-} from "@/lib/auth-routing"
-
-describe("session role", () => {
-  it("treats only active platform admins as platform", () => {
-    expect(sessionRoleOf({ platformRole: "super_admin" })).toBe("platform")
-    expect(sessionRoleOf({ platformRole: "admin" })).toBe("platform")
-    expect(sessionRoleOf({ platformRole: "admin", disabled: true })).toBe("workspace")
-    expect(sessionRoleOf({ platformRole: null })).toBe("workspace")
-  })
-
-  it("ignores unknown cookie values", () => {
-    expect(parseSessionRole("platform")).toBe("platform")
-    expect(parseSessionRole("root")).toBeNull()
-    expect(parseSessionRole("")).toBeNull()
-    expect(parseSessionRole(undefined)).toBeNull()
-  })
-})
+import { resolveRedirect, routeAfterLogin, safeNextPath } from "@/lib/auth-routing"
 
 describe("safeNextPath", () => {
   it.each([
@@ -39,45 +17,38 @@ describe("safeNextPath", () => {
   })
 
   it("keeps same-site paths with their query", () => {
-    expect(safeNextPath("/documents?folderId=f1")).toBe("/documents?folderId=f1")
+    expect(safeNextPath("/documents?folder=f1")).toBe("/documents?folder=f1")
   })
 })
 
 describe("routeAfterLogin", () => {
-  it("falls back to the role's home", () => {
-    expect(routeAfterLogin("platform")).toBe("/admin")
-    expect(routeAfterLogin("workspace")).toBe("/dashboard")
-    expect(routeAfterLogin("workspace", "/login")).toBe("/dashboard")
-  })
-
-  it("honours next only where the role may go", () => {
-    expect(routeAfterLogin("workspace", "/billing")).toBe("/billing")
-    expect(routeAfterLogin("platform", "/admin/users")).toBe("/admin/users")
-    expect(routeAfterLogin("workspace", "/admin/users")).toBe("/dashboard")
-    expect(routeAfterLogin("workspace", "/x/../admin")).toBe("/dashboard")
+  it("opens the dashboard unless there is a page to return to", () => {
+    expect(routeAfterLogin()).toBe("/dashboard")
+    expect(routeAfterLogin("/login")).toBe("/dashboard")
+    expect(routeAfterLogin("//evil.test")).toBe("/dashboard")
+    expect(routeAfterLogin("/projects/p1?task=t1")).toBe("/projects/p1?task=t1")
   })
 })
 
 describe("resolveRedirect", () => {
   it("sends signed-out visitors to login with a return path", () => {
-    expect(resolveRedirect("/", "", null)).toBe("/login")
-    expect(resolveRedirect("/documents", "?folderId=f1", null)).toBe("/login?next=%2Fdocuments%3FfolderId%3Df1")
-    expect(resolveRedirect("/admin", "", null)).toBe("/login?next=%2Fadmin")
+    expect(resolveRedirect("/", "", false)).toBe("/login")
+    expect(resolveRedirect("/documents", "?folder=f1", false)).toBe("/login?next=%2Fdocuments%3Ffolder%3Df1")
   })
 
   it("leaves the auth pages open to signed-out visitors", () => {
-    for (const path of ["/login", "/signup", "/forgot-password"]) expect(resolveRedirect(path, "", null)).toBeNull()
+    for (const path of ["/login", "/forgot-password"]) expect(resolveRedirect(path, "", false)).toBeNull()
   })
 
-  it("moves signed-in visitors off the auth pages by role", () => {
-    expect(resolveRedirect("/login", "", "platform")).toBe("/admin")
-    expect(resolveRedirect("/signup", "", "workspace")).toBe("/dashboard")
-    expect(resolveRedirect("/login", "?next=%2Frules", "workspace")).toBe("/rules")
-    expect(resolveRedirect("/", "", "platform")).toBe("/admin")
+  it("moves signed-in visitors off the login page and lets the rest through", () => {
+    expect(resolveRedirect("/login", "", true)).toBe("/dashboard")
+    expect(resolveRedirect("/login", "?next=%2Ftasks", true)).toBe("/tasks")
+    expect(resolveRedirect("/", "", true)).toBe("/dashboard")
+    expect(resolveRedirect("/dashboard", "", true)).toBeNull()
   })
 
-  it("lets signed-in requests through (the admin layout shows its own 403)", () => {
-    expect(resolveRedirect("/dashboard", "", "workspace")).toBeNull()
-    expect(resolveRedirect("/admin", "", "workspace")).toBeNull()
+  it("forwards addresses of the previous product", () => {
+    expect(resolveRedirect("/members", "", true)).toBe("/users")
+    expect(resolveRedirect("/signup", "", false)).toBe("/login")
   })
 })

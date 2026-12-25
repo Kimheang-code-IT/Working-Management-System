@@ -27,6 +27,10 @@ venv/
 .mypy_cache/
 .ruff_cache/
 
+# documents and backups of a local backend
+backend/storage/
+backend/data/
+
 # production
 build/
 dist/

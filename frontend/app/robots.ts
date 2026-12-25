@@ -1,15 +1,9 @@
 import type { MetadataRoute } from "next"
 
-import { SITE_URL } from "@/lib/seo"
-
 /**
- * Private pages are deliberately not listed here: robots.txt is public, and a
- * blocked page can't show its "noindex". They redirect to login and are
- * "noindex" by default (app/layout.tsx).
+ * Nothing is blocked here on purpose: a search engine has to open a page to see its "noindex", which every page except
+ * the sign-in page has (app/layout.tsx). A blocked address could still be listed without its contents.
  */
 export default function robots(): MetadataRoute.Robots {
-  return {
-    rules: { userAgent: "*", allow: "/", disallow: "/api/" },
-    sitemap: `${SITE_URL}/sitemap.xml`,
-  }
+  return { rules: { userAgent: "*", allow: "/" } }
 }

@@ -1,0 +1,73 @@
+# Backend of the Work Management System: database, API and worker. Settings come from .env (see .env.example).
+#
+#   docker compose up -d --build
+# Tests are in docker-compose.test.yml.
+name: wms
+
+x-app: &app
+  image: wms/api:local
+  build: { context: backend, target: app }
+  restart: unless-stopped
+  environment: &env
+    WMS_ENVIRONMENT: ${WMS_ENVIRONMENT:-production}
+    WMS_DATABASE_URL: postgresql+psycopg://wms:${WMS_DB_PASSWORD:?Set WMS_DB_PASSWORD in .env}@db:5432/wms
+    WMS_SECRET_KEY: ${WMS_SECRET_KEY:?Set WMS_SECRET_KEY in .env}
+    WMS_ENCRYPTION_KEY: ${WMS_ENCRYPTION_KEY:?Set WMS_ENCRYPTION_KEY in .env}
+    WMS_ALLOWED_ORIGINS: ${WMS_ALLOWED_ORIGINS:-http://localhost:3000}
+    WMS_APP_URL: ${WMS_APP_URL:-}
+    WMS_COOKIE_SECURE: ${WMS_COOKIE_SECURE:-true}
+    WMS_TRUSTED_PROXIES: ${WMS_TRUSTED_PROXIES:-0}
+    WMS_MAX_UPLOAD_MB: ${WMS_MAX_UPLOAD_MB:-20}
+    WMS_MAX_BACKUP_MB: ${WMS_MAX_BACKUP_MB:-10240}
+    WMS_STORAGE_DIR: /data/files
+    WMS_BACKUP_DIR: /data/backups
+    WMS_BACKUP_OFFSITE_DIR: ${WMS_BACKUP_OFFSITE_DIR:+/data/offsite}
+  volumes:
+    - files:/data/files
+    - backups:/data/backups
+    # A mounted network share for encrypted copies. Without one, an unused volume takes its place.
+    - ${WMS_BACKUP_OFFSITE_DIR:-offsite}:/data/offsite
+
+services:
+  db:
+    # The tools in backend/Dockerfile (PG_MAJOR) must have the same major version.
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wms
+      POSTGRES_DB: wms
+      POSTGRES_PASSWORD: ${WMS_DB_PASSWORD:?Set WMS_DB_PASSWORD in .env}
+    volumes: [db:/var/lib/postgresql]
+    ports: ["127.0.0.1:${WMS_DB_PORT:-5434}:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "wms", "-d", "wms"]
+      interval: 5s
+      retries: 12
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["python", "-m", "app.cli", "migrate"]
+    depends_on: { db: { condition: service_healthy } }
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:${WMS_API_PORT:-8000}:8000"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/live', timeout=3)"]
+      interval: 15s
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.worker"]
+    # Time to finish a message that is being sent; a stopped backup is marked as failed and tried again.
+    stop_grace_period: 30s
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+volumes:
+  db:
+  files:
+  backups:
+  offsite:

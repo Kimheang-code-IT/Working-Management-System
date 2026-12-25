@@ -10,7 +10,6 @@ import {
   SectionHeader,
   SettingGroup,
   SettingRow,
-  UnsupportedNote,
   useSavePreference,
 } from "@/components/settings/shared";
 import { formatDateTime } from "@/lib/formatters";
@@ -20,11 +19,8 @@ import {
   DEFAULT_PREFERENCES,
   LOCALES,
   NUMBER_FORMATS,
-  OCR_LANGUAGES,
   TIME_FORMATS,
   TIME_ZONES,
-  WEEK_STARTS,
-  type OcrLanguage,
   type Preferences,
 } from "@/lib/preferences-schema";
 
@@ -100,27 +96,10 @@ function RegionForm() {
         <SettingRow label={t("region.interfaceLanguage")} htmlFor="pref-locale" description={r.locale === "km" ? t("region.khmerReview") : undefined}>
           {select("locale", "pref-locale", LOCALES, (v) => LOCALE_LABEL[v])}
         </SettingRow>
-        <SettingRow label={t("region.ocrLanguage")} htmlFor="pref-ocr-language-region" description={t("region.ocrLanguageHint")}>
-          <Select
-            value={prefs.documents.ocrLanguage}
-            onValueChange={(v) => v && void save({ documents: { ocrLanguage: v as OcrLanguage } })}
-          >
-            <SelectTrigger id="pref-ocr-language-region" className="w-56">
-              <SelectValue>{(v: OcrLanguage) => t(`ocr.${v}`)}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {OCR_LANGUAGES.map((language) => (
-                <SelectItem key={language} value={language}>
-                  {t(`ocr.${language}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </SettingRow>
       </SettingGroup>
 
       <SettingGroup title="Region">
-        <SettingRow label={t("region.timezone")} htmlFor="pref-timezone" description="Dates and times across SmartOCR use this zone.">
+        <SettingRow label={t("region.timezone")} htmlFor="pref-timezone" description="Dates and times are shown in this zone.">
           {select("timezone", "pref-timezone", TIME_ZONES as readonly string[], (v) => v.replace("_", " "))}
         </SettingRow>
         <SettingRow label={t("region.dateFormat")} htmlFor="pref-date-format">
@@ -129,11 +108,8 @@ function RegionForm() {
         <SettingRow label={t("region.timeFormat")} htmlFor="pref-time-format">
           {select("timeFormat", "pref-time-format", TIME_FORMATS, (v) => t(`region.${v}`))}
         </SettingRow>
-        <SettingRow label={t("region.numberFormat")} htmlFor="pref-number-format" description="Grouping and decimal marks in tables and usage figures.">
+        <SettingRow label={t("region.numberFormat")} htmlFor="pref-number-format" description="Grouping and decimal marks in tables.">
           {select("numberFormat", "pref-number-format", NUMBER_FORMATS, (v) => NUMBER_LABEL[v])}
-        </SettingRow>
-        <SettingRow label={t("region.weekStart")} htmlFor="pref-week-start">
-          {select("weekStart", "pref-week-start", WEEK_STARTS, (v) => t(`region.${v}`))}
         </SettingRow>
         <SettingRow label={t("region.preview")}>
           <output className="font-mono text-sm" aria-live="polite">
@@ -141,11 +117,6 @@ function RegionForm() {
           </output>
         </SettingRow>
       </SettingGroup>
-
-      <UnsupportedNote>
-        First day of the week is saved to your account; SmartOCR has no calendar or weekly views yet, so nothing uses it
-        today.
-      </UnsupportedNote>
     </div>
   );
 }

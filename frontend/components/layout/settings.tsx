@@ -3,17 +3,12 @@
 import * as React from "react";
 import dynamic from "next/dynamic";
 
-import { useOptionalAssistant } from "@/components/assistant/assistant-context";
 import { useIdlePreload } from "@/hooks/use-idle-preload";
 
 const loadSettingsDialog = () => import("@/components/layout/settings-dialog");
 const SettingsDialog = dynamic(() => loadSettingsDialog().then((module) => module.SettingsDialog), { ssr: false });
 
-/**
- * Hosts the ONE Settings dialog. Opening it dismisses the global assistant
- * sheet first (which keeps its draft), and the dialog mounts fresh so the
- * requested section is always honoured.
- */
+/** Hosts the one Settings dialog. It mounts fresh, so the requested section is always honoured. */
 
 interface SettingsContextValue {
   open: boolean;
@@ -25,34 +20,13 @@ interface SettingsContextValue {
 const SettingsContext = React.createContext<SettingsContextValue | null>(null);
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
-  const [open, setOpenState] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
   const [initialSection, setInitialSection] = React.useState("profile");
-  // The admin portal has no assistant, so the provider is optional here.
-  const setAssistantOpen = useOptionalAssistant()?.setOpen;
-
-  const setOpen = React.useCallback(
-    (next: boolean) => {
-      if (next) {
-        // Avoid the assistant sheet and settings dialog overlaying each other.
-        setAssistantOpen?.(false);
-      }
-      setOpenState(next);
-    },
-    [setAssistantOpen],
-  );
-
-  const openSettings = React.useCallback(
-    (section?: string) => {
-      setInitialSection(section ?? "profile");
-      setOpen(true);
-    },
-    [setOpen],
-  );
-
-  const value = React.useMemo<SettingsContextValue>(
-    () => ({ open, openSettings, setOpen, initialSection }),
-    [open, openSettings, setOpen, initialSection],
-  );
+  const openSettings = React.useCallback((section?: string) => {
+    setInitialSection(section ?? "profile");
+    setOpen(true);
+  }, []);
+  const value = React.useMemo(() => ({ open, openSettings, setOpen, initialSection }), [open, openSettings, initialSection]);
   useIdlePreload(loadSettingsDialog);
 
   return (

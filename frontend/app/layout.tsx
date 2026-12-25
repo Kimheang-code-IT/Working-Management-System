@@ -2,19 +2,12 @@ import type { Metadata, Viewport } from "next"
 import { Geist, Geist_Mono, Siemreap } from "next/font/google"
 
 import "./globals.css"
-import dynamic from "next/dynamic"
-
 import { ThemeProvider } from "@/components/theme-provider"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { SessionProvider } from "@/lib/session"
 import { PreferencesProvider } from "@/lib/preferences"
-import { APP_NAME } from "@/lib/config/env"
-import { RUNTIME } from "@/lib/config/runtime"
-import { SITE_DESCRIPTION, SITE_URL } from "@/lib/seo"
+import { APP_DESCRIPTION, APP_NAME, APP_TAGLINE, SITE_URL } from "@/lib/config/env"
 import { cn } from "@/lib/utils";
-
-// In the HTML from the start, so it downloads with the page instead of after it.
-const MockPreload = RUNTIME.mode === "mock" ? dynamic(() => import("@/lib/api/adapters/mock-preload")) : null
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" })
 
@@ -35,11 +28,13 @@ const fontMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
   applicationName: APP_NAME,
   title: { default: APP_NAME, template: `%s | ${APP_NAME}` },
-  description: SITE_DESCRIPTION,
-  // Private unless a page opts in; see lib/seo.ts.
+  description: APP_DESCRIPTION,
+  metadataBase: new URL(SITE_URL),
+  openGraph: { type: "website", siteName: APP_NAME, title: `${APP_NAME}: ${APP_TAGLINE}`, description: APP_DESCRIPTION },
+  twitter: { card: "summary_large_image" },
+  // Every page is private unless it says otherwise; only the sign-in page does.
   robots: { index: false, follow: false },
 }
 
@@ -67,7 +62,6 @@ export default function RootLayout({
             <SessionProvider>
               <PreferencesProvider>{children}</PreferencesProvider>
             </SessionProvider>
-            {MockPreload ? <MockPreload /> : null}
           </TooltipProvider>
         </ThemeProvider>
       </body>

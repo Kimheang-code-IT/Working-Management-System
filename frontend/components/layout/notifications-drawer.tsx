@@ -2,150 +2,57 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import {
-  Bell,
-  CheckCheck,
-  CircleAlert,
-  CircleCheck,
-  Download,
-  FilePen,
-  FolderPlus,
-  KeyRound,
-  Loader,
-  RotateCcw,
-  Trash2,
-  Upload,
-  X,
-  type LucideIcon,
-} from "lucide-react"
+import { Bell, BellRing, CalendarDays, CheckCheck, ClipboardList, Clock, FileCheck, FolderOpen, ListChecks, X, type LucideIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet"
-import { useStoredState } from "@/hooks/use-stored-state"
-import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client"
-import { ROUTES } from "@/lib/config/env"
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
+import { api, lookForNews, useAction, useQuery } from "@/lib/api/api-client"
+import type { Notification, NotificationList, NotificationType } from "@/lib/api/types"
 import { formatRelative } from "@/lib/formatters"
-import { usePreferences } from "@/lib/preferences"
-import type { NotificationTopic } from "@/lib/preferences-schema"
-import type { ActivityEvent } from "@/lib/types"
+import { useText } from "@/lib/preferences"
 import { cn } from "@/lib/utils"
 
-/**
- * Header bell + right-side notifications drawer (newest first) with an unread
- * dot, relative time, All/Unread filter and "Mark all as read". Read state is
- * a timestamp stored in this browser. The admin portal has its own feed: see
- * components/admin/admin-notifications.tsx.
- */
+/** Header bell with an unread dot, and the right-side inbox: newest first, All/Unread, mark read. */
 
-const READ_AT_KEY = "smartocr.notifications.readAt.v1"
+const BLUE = "bg-blue-500/10 text-blue-600 dark:text-blue-400"
+const AMBER = "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+const GREEN = "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+const VIOLET = "bg-violet-500/10 text-violet-600 dark:text-violet-400"
 
-const TYPE_META: Record<
-  ActivityEvent["type"],
-  { title: string; icon: LucideIcon; tone: string }
-> = {
-  document_uploaded: { title: "Document uploaded", icon: Upload, tone: "bg-blue-500/10 text-blue-600 dark:text-blue-400" },
-  folder_created: { title: "Folder created", icon: FolderPlus, tone: "bg-amber-500/10 text-amber-700 dark:text-amber-400" },
-  ocr_started: { title: "OCR started", icon: Loader, tone: "bg-blue-500/10 text-blue-600 dark:text-blue-400" },
-  ocr_completed: { title: "OCR completed", icon: CircleCheck, tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
-  ocr_failed: { title: "OCR failed", icon: CircleAlert, tone: "bg-red-500/10 text-red-600 dark:text-red-400" },
-  document_trashed: { title: "Moved to trash", icon: Trash2, tone: "bg-muted text-muted-foreground" },
-  document_restored: { title: "Document restored", icon: RotateCcw, tone: "bg-muted text-muted-foreground" },
-  extraction_saved: { title: "Corrections saved", icon: FilePen, tone: "bg-violet-500/10 text-violet-600 dark:text-violet-400" },
-  export_created: { title: "Export ready", icon: Download, tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
-  key_created: { title: "API key created", icon: KeyRound, tone: "bg-muted text-muted-foreground" },
-  key_revoked: { title: "API key revoked", icon: KeyRound, tone: "bg-red-500/10 text-red-600 dark:text-red-400" },
+const TYPE_META: Record<NotificationType, { icon: LucideIcon; tone: string }> = {
+  task_assigned: { icon: ListChecks, tone: BLUE },
+  request_submitted: { icon: ClipboardList, tone: AMBER },
+  request_decided: { icon: FileCheck, tone: GREEN },
+  document_shared: { icon: FolderOpen, tone: BLUE },
+  meeting_scheduled: { icon: CalendarDays, tone: VIOLET },
+  meeting_reminder: { icon: BellRing, tone: VIOLET },
+  missing_checkout: { icon: Clock, tone: AMBER },
 }
 
-/** Events that belong to a notification topic follow its in-app setting. */
-const EVENT_TOPIC: Partial<Record<ActivityEvent["type"], NotificationTopic>> = {
-  ocr_completed: "ocr_completed",
-  ocr_failed: "ocr_failed",
-  key_created: "api_usage",
-  key_revoked: "api_usage",
-}
+const POLL_MS = 60_000
 
-/** Workspace (client) bell: documents, OCR and API-key activity. */
 export function NotificationsDrawer() {
-  const version = useDataVersion()
-  const activity = useMockQuery(() => getApi().reports.listActivity(50), [version])
-  const { prefs } = usePreferences()
-
-  const items = (activity.data ?? [])
-    .filter((event) => {
-      const topic = EVENT_TOPIC[event.type]
-      return !topic || prefs.notifications[topic].inApp
-    })
-    .map((event) => ({
-      id: event.id,
-      at: event.at,
-      message: event.message,
-      href: event.documentId ? ROUTES.documentDetail(event.documentId) : undefined,
-      ...TYPE_META[event.type],
-    }))
-
-  return (
-    <NotificationsPanel
-      items={items}
-      loading={activity.loading}
-      error={activity.error}
-      readAtKey={READ_AT_KEY}
-      description="Recent activity in this workspace"
-      emptyText="Upload a document or run OCR to see activity here."
-    />
-  )
-}
-
-export type NotificationItem = {
-  id: string
-  at: string
-  title: string
-  message: string
-  icon: LucideIcon
-  tone: string
-  /** Page opened on click; not clickable when absent. */
-  href?: string
-}
-
-/** Bell + drawer shared by the workspace and the admin portal. */
-export function NotificationsPanel({
-  items,
-  loading,
-  error,
-  readAtKey,
-  description,
-  emptyText,
-}: {
-  items: NotificationItem[]
-  loading: boolean
-  error?: string
-  /** Separate per portal, so reading one never marks the other as read. */
-  readAtKey: string
-  description: string
-  emptyText: string
-}) {
+  const tx = useText()
   const router = useRouter()
-  const [readAt, setReadAt] = useStoredState<string>(readAtKey, "")
+  const { data, error, loading } = useQuery<NotificationList>("/notifications", { page_size: 50 })
+  const { pending, run } = useAction()
   const [open, setOpen] = React.useState(false)
   const [filter, setFilter] = React.useState<"all" | "unread">("all")
 
-  const sorted = [...items].sort((a, b) => b.at.localeCompare(a.at))
-  const isUnread = (item: NotificationItem) => !readAt || item.at > readAt
-  const unreadCount = sorted.filter(isUnread).length
-  const shown = filter === "unread" ? sorted.filter(isUnread) : sorted
+  // Looks for new notifications while the page is visible.
+  React.useEffect(() => {
+    const timer = setInterval(() => document.visibilityState === "visible" && lookForNews(), POLL_MS)
+    return () => clearInterval(timer)
+  }, [])
 
-  const markAllRead = () => setReadAt(new Date().toISOString())
+  const unreadCount = data?.unread ?? 0
+  const shown = (data?.items ?? []).filter((item) => filter === "all" || !item.read_at)
 
-  const openItem = (item: NotificationItem) => {
-    if (!item.href) return
+  const openItem = (item: Notification) => {
+    if (!item.read_at) void run(() => api.post(`/notifications/${item.id}/read`))
+    if (!item.link) return
     setOpen(false)
-    router.push(item.href)
+    router.push(item.link)
   }
 
   return (
@@ -169,10 +76,8 @@ export function NotificationsPanel({
       <SheetContent side="right" showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-md">
         <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
           <div className="min-w-0">
-            <SheetTitle className="text-base font-semibold">Notifications</SheetTitle>
-            <SheetDescription className="sr-only">
-              {description}
-            </SheetDescription>
+            <SheetTitle className="text-base font-semibold">{tx("Notifications")}</SheetTitle>
+            <SheetDescription className="sr-only">{tx("What happened in your workspace")}</SheetDescription>
           </div>
           <SheetClose
             render={<Button variant="ghost" size="icon-sm" aria-label="Close notifications" />}
@@ -196,13 +101,13 @@ export function NotificationsPanel({
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                {value === "all" ? "All" : `Unread${unreadCount ? ` (${unreadCount})` : ""}`}
+                {value === "all" ? tx("All") : `${tx("Unread")}${unreadCount ? ` (${unreadCount})` : ""}`}
               </button>
             ))}
           </div>
-          <Button variant="ghost" size="sm" disabled={!unreadCount} onClick={markAllRead}>
+          <Button variant="ghost" size="sm" disabled={!unreadCount || pending} onClick={() => void run(() => api.post("/notifications/read-all"))}>
             <CheckCheck className="size-4" />
-            Mark all as read
+            {tx("Mark all as read")}
           </Button>
         </div>
 
@@ -220,63 +125,42 @@ export function NotificationsPanel({
               ))}
             </ul>
           ) : error ? (
-            <EmptyMessage title="Couldn't load notifications" text={error} />
+            <EmptyMessage title={tx("Couldn't load notifications")} text={error} />
           ) : shown.length === 0 ? (
             <EmptyMessage
-              title={filter === "unread" ? "You're all caught up" : "No notifications yet"}
-              text={filter === "unread" ? "New activity will show up here." : emptyText}
+              title={tx(filter === "unread" ? "You're all caught up" : "No notifications yet")}
+              text={tx("New activity will show up here.")}
             />
           ) : (
             <ul>
               {shown.map((item) => {
-                const Icon = item.icon
-                const unread = isUnread(item)
-                const content = (
-                  <>
-                    <span className="relative shrink-0">
-                      <span
-                        className={cn(
-                          "flex size-10 items-center justify-center rounded-full",
-                          item.tone
-                        )}
-                      >
-                        <Icon className="size-4" />
-                      </span>
-                      {unread ? (
-                        <span
-                          className="absolute top-0 right-0 size-2.5 rounded-full bg-red-500 ring-2 ring-popover"
-                          aria-label="Unread"
-                        />
-                      ) : null}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between gap-3">
-                        <span className={cn("truncate", unread ? "font-medium" : "text-foreground/80")}>
-                          {item.title}
-                        </span>
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {formatRelative(item.at)}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 line-clamp-2 text-muted-foreground" lang="und">
-                        {item.message}
-                      </span>
-                    </span>
-                  </>
-                )
+                const { icon: Icon, tone } = TYPE_META[item.type]
+                const unread = !item.read_at
                 return (
                   <li key={item.id}>
-                    {item.href ? (
-                      <button
-                        type="button"
-                        onClick={() => openItem(item)}
-                        className="flex w-full gap-3 px-5 py-4 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50"
-                      >
-                        {content}
-                      </button>
-                    ) : (
-                      <div className="flex gap-3 px-5 py-4">{content}</div>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => openItem(item)}
+                      className="flex w-full gap-3 px-5 py-4 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50"
+                    >
+                      <span className="relative shrink-0">
+                        <span className={cn("flex size-10 items-center justify-center rounded-full", tone)}>
+                          <Icon className="size-4" />
+                        </span>
+                        {unread ? (
+                          <span className="absolute top-0 right-0 size-2.5 rounded-full bg-red-500 ring-2 ring-popover" role="img" aria-label={tx("Unread")} />
+                        ) : null}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className={cn("truncate", unread ? "font-medium" : "text-foreground/80")}>{item.title}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground">{formatRelative(item.created_at, tx)}</span>
+                        </span>
+                        <span className="mt-0.5 line-clamp-2 text-muted-foreground" lang="und">
+                          {item.message}
+                        </span>
+                      </span>
+                    </button>
                   </li>
                 )
               })}

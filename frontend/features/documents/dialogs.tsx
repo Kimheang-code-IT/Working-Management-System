@@ -1,409 +1,144 @@
 "use client";
 
 import * as React from "react";
+import { Plus, X } from "lucide-react";
 
+import { FilterSelect, FormDialog, optionsFrom, useDirectory, type Option } from "@/components/shared/kit";
+import { ErrorState, LoadingState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Folder as FolderIcon, FolderClosed, FolderOpen } from "lucide-react";
-import { getApi, errorCodeOf, useMockQuery } from "@/lib/api/api-client";
-import type { FileSystemItem, Folder } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { api, useAction, useQuery } from "@/lib/api/api-client";
+import type { Department, DriveItem, FolderItem, Grant, GrantSubject, Page, Project } from "@/lib/api/types";
+import { useText } from "@/lib/preferences";
+import { useAccess } from "@/lib/session";
 
-/**
- * Shared dialog set for the Documents browser (spec §5.2): create folder
- * (uniqueness enforced), rename (same rules), and move (folder picker that
- * forbids moving a folder into itself or a descendant).
- */
+const itemPath = (item: Pick<DriveItem, "id" | "kind">) => `/${item.kind === "folder" ? "folders" : "documents"}/${item.id}`;
 
-function errorMessage(error: unknown): string | undefined {
-  if (error instanceof Error) return error.message;
-  return undefined;
+export function NewFolderDialog({ parentId, onClose }: { parentId: string | null; onClose: () => void }) {
+  return <FormDialog title="New folder" fields={[{ name: "name", label: "Name", required: true }]} submitLabel="Create folder" onSubmit={(values) => api.post("/folders", { ...values, parent_id: parentId })} onClose={onClose} />;
 }
 
-export function NewFolderDialog({
-  open,
-  onOpenChange,
-  parentId,
-  onCreated,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  parentId: string | null;
-  onCreated?: (folder: Folder) => void;
-}) {
-  const [name, setName] = React.useState("");
-  const [error, setError] = React.useState<string | undefined>(undefined);
-  const [pending, setPending] = React.useState(false);
+export function RenameDialog({ item, onClose }: { item: DriveItem; onClose: () => void }) {
+  return <FormDialog title="Rename" fields={[{ name: "name", label: "Name", required: true }]} initial={{ name: item.name }} onSubmit={(values) => api.patch(itemPath(item), values)} onClose={onClose} />;
+}
 
-  const submit = async () => {
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setError("Folder name cannot be empty.");
-      return;
-    }
-    setPending(true);
-    try {
-      const folder = await getApi().documents.createFolder(parentId, trimmed);
-      onCreated?.(folder);
-      onOpenChange(false);
-      setName("");
-      setError(undefined);
-    } catch (err) {
-      setError(errorMessage(err) ?? "Could not create the folder.");
-    } finally {
-      setPending(false);
-    }
+const ROOT = "root";
+
+export function MoveDialog({ items, onClose }: { items: DriveItem[]; onClose: () => void }) {
+  const tx = useText();
+  const { data: folders = [] } = useQuery<FolderItem[]>("/folders");
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const moving = new Set(items.map((i) => i.id));
+  /** The folder and those above it, nearest first. */
+  const line = (folder: FolderItem) => {
+    const path = [folder];
+    for (let up = byId.get(folder.parent_id ?? ""); up && !path.includes(up); up = byId.get(up.parent_id ?? "")) path.push(up);
+    return path;
   };
-
+  const options: Option[] = [
+    { value: ROOT, label: "My documents" },
+    // A folder can't go into itself.
+    ...folders.filter((f) => !line(f).some((x) => moving.has(x.id))).map((f) => ({ value: f.id, label: line(f).reverse().map((x) => x.name).join(" / ") })),
+  ];
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>New folder</DialogTitle>
-          <DialogDescription>
-            Folders cannot share a name with a sibling folder in the same place.
-          </DialogDescription>
-        </DialogHeader>
-        <Field>
-          <FieldLabel htmlFor="new-folder-name">Name</FieldLabel>
-          <Input
-            id="new-folder-name"
-            value={name}
-            onChange={(e) => {
-              setName(e.currentTarget.value);
-              setError(undefined);
-            }}
-            placeholder="e.g. Invoices"
-            aria-invalid={!!error}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void submit();
-              }
-            }}
-            autoFocus
-          />
-          {error ? <FieldError>{error}</FieldError> : null}
-        </Field>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={() => void submit()} disabled={pending}>
-            {pending ? "Creating…" : "Create folder"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <FormDialog
+      title="Move"
+      description={items.length === 1 ? items[0].name : `${items.length} ${tx("items")}`}
+      fields={[{ name: "parent_id", label: "Folder", type: "select", required: true, options, hint: "People with access to the folder can open what is inside." }]}
+      initial={{ parent_id: items[0]?.parent_id ?? ROOT }}
+      submitLabel="Move"
+      onSubmit={async ({ parent_id }) => {
+        for (const item of items) await api.patch(itemPath(item), { parent_id: parent_id === ROOT ? null : parent_id });
+      }}
+      onClose={onClose}
+    />
   );
 }
 
-export function RenameDialog({
-  item,
-  onOpenChange,
-  onRenamed,
-}: {
-  item: FileSystemItem | null;
-  onOpenChange: (open: boolean) => void;
-  onRenamed?: () => void;
-}) {
-  const [name, setName] = React.useState("");
-  const [error, setError] = React.useState<string | undefined>(undefined);
-  const [pending, setPending] = React.useState(false);
-  const open = !!item;
+const SUBJECTS: { value: GrantSubject; label: string }[] = [
+  { value: "user", label: "Person" },
+  { value: "department", label: "Department" },
+  { value: "project", label: "Project" },
+  { value: "workspace", label: "Everyone" },
+];
+const LEVELS = [{ value: "view", label: "Can view" }, { value: "edit", label: "Can edit" }];
 
-  // Reset the editable name whenever a different item is targeted. The
-  // "adjust state during render" pattern avoids a cascading setState effect.
-  const [lastItem, setLastItem] = React.useState(item);
-  if (item !== lastItem) {
-    setLastItem(item);
-    setName(item?.name ?? "");
-    setError(undefined);
-  }
+type Draft = Pick<Grant, "subject_type" | "subject" | "access">;
 
-  const submit = async () => {
-    if (!item) return;
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setError("Name cannot be empty.");
-      return;
-    }
-    setPending(true);
-    try {
-      await getApi().documents.rename(item.id, trimmed);
-      onOpenChange(false);
-      onRenamed?.();
-    } catch (err) {
-      setError(errorMessage(err) ?? "Rename failed.");
-    } finally {
-      setPending(false);
-    }
+/** Who can open the item. Nothing changes until it is saved. */
+export function ShareDialog({ item, onClose }: { item: DriveItem; onClose: () => void }) {
+  const tx = useText();
+  const { can } = useAccess();
+  const { run, pending } = useAction();
+  const saved = useQuery<Grant[]>(`${itemPath(item)}/grants`);
+  const people = useDirectory();
+  const departments = useQuery<Department[]>("/departments");
+  const projects = useQuery<Page<Project>>(can("projects.view") ? "/projects" : null, { page_size: 200, sort: "name" });
+  const [draft, setDraft] = React.useState<Draft[] | null>(null);
+  const [type, setType] = React.useState<GrantSubject>("user");
+  const [subject, setSubject] = React.useState<string>();
+  const [level, setLevel] = React.useState<Grant["access"]>("view");
+
+  const grants = draft ?? saved.data ?? [];
+  const choices: Record<GrantSubject, Option[]> = {
+    user: people.filter((p) => p.user_id && p.user_id !== item.owner.id).map((p) => ({ value: p.user_id!, label: p.name })),
+    department: optionsFrom(departments.data),
+    project: optionsFrom(projects.data?.items),
+    workspace: [{ value: "workspace", label: "Everyone in the workspace" }],
+  };
+  const free = choices[type].filter((o) => !grants.some((g) => g.subject_type === type && g.subject.id === o.value));
+  const chosen = type === "workspace" ? free[0] : free.find((o) => o.value === subject);
+
+  const add = () => {
+    if (!chosen) return;
+    setDraft([...grants, { subject_type: type, subject: { id: chosen.value, name: chosen.label }, access: level }]);
+    setSubject(undefined);
+  };
+  const save = async () => {
+    const body = { grants: grants.map((g) => ({ subject_type: g.subject_type, subject_id: g.subject.id, access: g.access })) };
+    if (await run(() => api.put(`${itemPath(item)}/grants`, body))) onClose();
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+    <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Rename</DialogTitle>
-          <DialogDescription>
-            {item?.kind === "folder"
-              ? "Folder names must be unique within their parent folder."
-              : "File names can repeat; extension is kept."}
-          </DialogDescription>
+          <DialogTitle className="truncate pr-10">{tx("Share")}: {item.name}</DialogTitle>
+          <DialogDescription>{tx(item.kind === "folder" ? "Sharing a folder shares everything inside it." : "Only you and the people listed here can open this file.")}</DialogDescription>
         </DialogHeader>
-        <Field>
-          <FieldLabel htmlFor="rename-input">Name</FieldLabel>
-          <Input
-            id="rename-input"
-            value={name}
-            onChange={(e) => {
-              setName(e.currentTarget.value);
-              setError(undefined);
-            }}
-            aria-invalid={!!error}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void submit();
-              }
-            }}
-            autoFocus
-          />
-          {error ? <FieldError>{error}</FieldError> : null}
-        </Field>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={() => void submit()} disabled={pending}>
-            {pending ? "Saving…" : "Rename"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** Recursive folder tree node for the move picker. */
-function FolderTreeNode({
-  folder,
-  folders,
-  selectedId,
-  disabledIds,
-  onSelect,
-  depth,
-}: {
-  folder: Folder;
-  folders: Folder[];
-  selectedId: string | null;
-  disabledIds: Set<string>;
-  onSelect: (id: string | null) => void;
-  depth: number;
-}) {
-  const [expanded, setExpanded] = React.useState(depth < 1);
-  const children = folders.filter((f) => f.parentId === folder.id);
-  const disabled = disabledIds.has(folder.id);
-  const selected = selectedId === folder.id;
-
-  return (
-    <div>
-      <div
-        className={cn(
-          "flex items-center gap-1 rounded-lg py-1 pr-2",
-          selected && "bg-primary/10",
-          disabled && "opacity-50",
+        {saved.error ? <ErrorState message={saved.error} /> : saved.loading ? <LoadingState /> : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <FilterSelect label="Share with" allLabel={null} value={type} options={SUBJECTS} onChange={(v) => { setType(v as GrantSubject); setSubject(undefined); }} />
+              {type === "workspace" ? null : <FilterSelect label="Name" allLabel="Choose" value={chosen?.value} options={free} onChange={setSubject} />}
+              <FilterSelect label="Access" allLabel={null} value={level} options={LEVELS} onChange={(v) => setLevel(v as Grant["access"])} />
+              <Button variant="outline" disabled={!chosen} onClick={add}>
+                <Plus className="size-4" />
+                {tx("Add")}
+              </Button>
+            </div>
+            <ul className="max-h-64 divide-y overflow-y-auto rounded-xl border">
+              {grants.map((g) => (
+                <li key={`${g.subject_type}:${g.subject.id}`} className="flex items-center gap-2 px-3 py-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{tx(g.subject.name)}</span>
+                    <span className="block text-xs text-muted-foreground">{tx(SUBJECTS.find((s) => s.value === g.subject_type)!.label)}</span>
+                  </span>
+                  <FilterSelect label="Access" allLabel={null} value={g.access} options={LEVELS} onChange={(v) => setDraft(grants.map((x) => (x === g ? { ...x, access: v as Grant["access"] } : x)))} />
+                  <Button size="icon-sm" variant="ghost" aria-label={`${tx("Stop sharing with")} ${g.subject.name}`} onClick={() => setDraft(grants.filter((x) => x !== g))}>
+                    <X className="size-4" />
+                  </Button>
+                </li>
+              ))}
+              {grants.length ? null : <li className="p-4 text-center text-muted-foreground">{tx("Not shared with anyone.")}</li>}
+            </ul>
+          </>
         )}
-      >
-        <button
-          type="button"
-          aria-label={expanded ? "Collapse" : "Expand"}
-          className={cn(
-            "flex size-5 items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            children.length === 0 && "invisible",
-          )}
-          onClick={() => setExpanded((v) => !v)}
-        >
-          <FolderOpen
-            className={cn("size-3 transition-transform", expanded && "rotate-90")}
-          />
-        </button>
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
-          disabled={disabled}
-          onClick={() => onSelect(folder.id)}
-        >
-          <FolderClosed className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
-          <span className="truncate">{folder.name}</span>
-          {disabled ? (
-            <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">not allowed</span>
-          ) : selected ? (
-            <span className="ml-auto shrink-0 text-[10px] text-primary">selected</span>
-          ) : null}
-        </button>
-      </div>
-      {expanded
-        ? children.map((child) => (
-            <div key={child.id} style={{ paddingLeft: depth === 0 ? 16 : 20 }}>
-              <FolderTreeNode
-                folder={child}
-                folders={folders}
-                selectedId={selectedId}
-                disabledIds={disabledIds}
-                onSelect={onSelect}
-                depth={depth + 1}
-              />
-            </div>
-          ))
-        : null}
-    </div>
-  );
-}
-
-/** True when `folder` is somewhere below `ancestorId`. */
-function isInside(folder: { parentId: string | null }, ancestorId: string, parents: Map<string, string | null>): boolean {
-  let parent = folder.parentId;
-  for (let depth = 0; parent && depth <= parents.size; depth++) {
-    if (parent === ancestorId) return true;
-    parent = parents.get(parent) ?? null;
-  }
-  return false;
-}
-
-export function MoveDialog({
-  items,
-  onOpenChange,
-  onMoved,
-}: {
-  items: FileSystemItem[];
-  onOpenChange: (open: boolean) => void;
-  onMoved?: () => void;
-}) {
-  const foldersQuery = useFolders();
-  const open = items.length > 0;
-  const [target, setTarget] = React.useState<string | null>(null);
-  const [pending, setPending] = React.useState(false);
-  const [error, setError] = React.useState<string | undefined>(undefined);
-
-  // Re-derive destination default when the dialog (re)opens with new items.
-  const [lastOpen, setLastOpen] = React.useState(open);
-  if (open !== lastOpen) {
-    setLastOpen(open);
-    if (open) {
-      setTarget(items[0]?.parentId ?? null);
-      setError(undefined);
-    }
-  }
-
-  // Disallow: the moved folder itself, its descendants, and trashed folders.
-  const disabledIds = React.useMemo(() => {
-    const disabled = new Set<string>();
-    const parents = new Map((foldersQuery.data ?? []).map((folder) => [folder.id, folder.parentId]));
-    for (const folder of foldersQuery.data ?? []) {
-      if (folder.trashedAt) disabled.add(folder.id);
-    }
-    for (const item of items.filter((i) => i.kind === "folder")) {
-      disabled.add(item.id);
-      for (const folder of foldersQuery.data ?? []) {
-        if (isInside(folder, item.id, parents)) disabled.add(folder.id);
-      }
-    }
-    return disabled;
-  }, [items, foldersQuery.data]);
-
-  const submit = async () => {
-    setPending(true);
-    setError(undefined);
-    try {
-      await getApi().documents.move(items.map((i) => i.id), target);
-      onOpenChange(false);
-      onMoved?.();
-    } catch (err) {
-      setError(errorMessage(err) ?? "Move failed.");
-      if (errorCodeOf(err) === "cycle") {
-        setError("A folder cannot be moved into itself or one of its subfolders.");
-      }
-    } finally {
-      setPending(false);
-    }
-  };
-
-  const roots = (foldersQuery.data ?? []).filter((f) => f.parentId === null);
-  const selectedName = target
-    ? foldersQuery.data?.find((f) => f.id === target)?.name
-    : "My Documents (root)";
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Move {items.length === 1 ? `"${items[0]?.name}"` : `${items.length} items`}</DialogTitle>
-          <DialogDescription>
-            Choose a destination. Folders cannot be moved into themselves or their own
-            subfolders.
-          </DialogDescription>
-        </DialogHeader>
-        <Field>
-          <FieldLabel>Destination</FieldLabel>
-          <div className="max-h-64 overflow-y-auto rounded-xl border p-2">
-            <div
-              className={cn(
-                "flex items-center gap-2 rounded-lg px-2 py-1 text-sm hover:bg-muted",
-                target === null && "bg-primary/10",
-              )}
-            >
-              <FolderIcon className="size-4 text-muted-foreground" />
-              <button
-                type="button"
-                className="flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setTarget(null)}
-              >
-                My Documents (root)
-                {target === null ? (
-                  <span className="ml-2 text-[10px] text-primary">selected</span>
-                ) : null}
-              </button>
-            </div>
-            {roots.map((root) => (
-              <FolderTreeNode
-                key={root.id}
-                folder={root}
-                folders={foldersQuery.data ?? []}
-                selectedId={target}
-                disabledIds={disabledIds}
-                onSelect={setTarget}
-                depth={0}
-              />
-            ))}
-          </div>
-          <FieldDescription>Destination: {selectedName}</FieldDescription>
-          {error ? <FieldError>{error}</FieldError> : null}
-        </Field>
         <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={() => void submit()} disabled={pending}>
-            {pending ? "Moving…" : "Move here"}
-          </Button>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>{tx("Cancel")}</Button>
+          <Button disabled={!draft || pending} onClick={() => void save()}>{tx("Save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
-
-function useFolders(): { data?: Folder[] } {
-  const query = useMockQuery(() => getApi().documents.listAllFolders(), []);
-  return { data: query.data };
-}
-
-

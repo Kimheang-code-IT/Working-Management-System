@@ -1,5 +1,10 @@
 """The permission catalogue and the three default roles. Admin always has everything."""
 
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.models import Permission
+
 SCOPES = ("own", "team", "all")
 RANK = {s: i for i, s in enumerate(SCOPES)}
 
@@ -21,6 +26,7 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "attendance.view": ("See attendance", True),
     "attendance.create": ("Check in and out", False),
     "attendance.edit": ("Correct attendance", True),
+    "attendance.manage": ("Manage QR stations", False),
     "requests.view": ("See leave and permission requests", True),
     "requests.create": ("Submit requests", False),
     "requests.approve": ("Approve, reject and cancel requests", True),
@@ -43,6 +49,16 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "settings.view": ("See workspace settings", False),
     "settings.manage": ("Change workspace settings", False),
     "audit.view": ("See the audit history", False),
+    "telegram.manage": ("Set up Telegram and its destinations", False),
+    "telegram.events": ("Choose Telegram events and texts", False),
+    "telegram.logs": ("See Telegram deliveries", False),
+    "telegram.retry": ("Send failed Telegram messages again", False),
+    "backups.view": ("See backups (system administrators only)", False),
+    "backups.create": ("Make backups (system administrators only)", False),
+    "backups.download": ("Download backups (system administrators only)", False),
+    "backups.delete": ("Delete backups (system administrators only)", False),
+    "backups.restore": ("Restore the system (system administrators only)", False),
+    "backups.manage": ("Change backup settings (system administrators only)", False),
 }
 
 # Which optional module a permission belongs to. Others are always available.
@@ -55,6 +71,20 @@ MODULE_OF = {
     "meetings": "meetings",
     "reports": "reports",
 }
+
+# A backup holds the data of every workspace, so no workspace role is enough: the account itself must also be a system
+# administrator, which only a command on the server can grant (python -m app.cli system-admin).
+SYSTEM_ONLY = "backups."
+
+
+def sync(db: Session) -> None:
+    """The catalogue in the code is the truth; the table only gives roles something to point at."""
+    for code, (description, scoped) in CATALOGUE.items():
+        module, action = code.split(".")
+        values = {"module": module, "action": action, "description": description, "scoped": scoped}
+        query = insert(Permission).values(code=code, **values)
+        db.execute(query.on_conflict_do_update(index_elements=["code"], set_=values))
+
 
 # A module can only be on while the ones it needs are on.
 MODULE_NEEDS = {"requests": ("attendance",)}

@@ -5,12 +5,11 @@ import { ErrorState } from "@/components/shared/states";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FileView } from "@/features/documents/file-view";
-import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client";
+import { useQuery } from "@/lib/api/api-client";
+import type { DocumentItem } from "@/lib/api/types";
+import { useText } from "@/lib/preferences";
 
-/**
- * Shows the file with the buttons of a browser preview. Details and OCR are
- * in the item's menu and on the document's own page.
- */
+/** Shows the file with the buttons of a browser preview. Details are on the document's own page. */
 export function DocumentPreviewSheet({
   documentId,
   onOpenChange,
@@ -18,12 +17,9 @@ export function DocumentPreviewSheet({
   documentId: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
-  const version = useDataVersion();
-  const query = useMockQuery(
-    () => (documentId ? getApi().documents.get(documentId) : Promise.resolve(null)),
-    [documentId, version],
-  );
-  const doc = query.data?.kind === "file" ? query.data : null;
+  const tx = useText();
+  const query = useQuery<DocumentItem>(documentId ? `/documents/${documentId}` : null);
+  const doc = query.data;
 
   return (
     <Sheet open={!!documentId} onOpenChange={onOpenChange}>
@@ -35,16 +31,16 @@ export function DocumentPreviewSheet({
           <SheetTitle className="flex min-w-0 items-center gap-2 text-sm">
             {doc ? (
               <>
-                <FileTypeIcon mimeType={doc.mimeType} name={doc.name} className="size-4 shrink-0" />
+                <FileTypeIcon name={doc.name} className="size-4 shrink-0" />
                 <span className="truncate" lang="und">
                   {doc.name}
                 </span>
               </>
             ) : (
-              "Document preview"
+              tx("Document preview")
             )}
           </SheetTitle>
-          <SheetDescription className="sr-only">Preview of the file</SheetDescription>
+          <SheetDescription className="sr-only">{tx("Preview of the file")}</SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col bg-muted/40">

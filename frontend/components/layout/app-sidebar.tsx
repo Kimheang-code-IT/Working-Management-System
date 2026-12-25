@@ -21,10 +21,8 @@ import {
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -42,14 +40,18 @@ import {
 } from "@/components/ui/tooltip"
 import {
   ChevronRight,
-  X,
+  FileText,
   Folder,
+  FolderKanban,
+  ListChecks,
   Search,
+  Settings,
+  X,
 } from "lucide-react"
-import { getApi, useDataVersion, useMockQuery } from "@/lib/api/api-client"
+import { useQuery } from "@/lib/api/api-client"
+import type { DriveItem, Page, Project, Task } from "@/lib/api/types"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { ROUTES } from "@/lib/config/env"
-import { OCR_STATUS_LABEL, formatRelative } from "@/lib/formatters"
 import {
   flattenNav,
   isNavItemActive,
@@ -58,9 +60,8 @@ import {
   type SidebarNavItem,
 } from "@/lib/navigation"
 import { hasMessage } from "@/lib/i18n"
-import { useT } from "@/lib/preferences"
-import { useSession } from "@/lib/session"
-import type { Document, OcrStatus } from "@/lib/types"
+import { useT, useText } from "@/lib/preferences"
+import { useAccess, useSession } from "@/lib/session"
 import { useSettings } from "./settings"
 import { WorkspaceSwitcher } from "./workspace-switcher"
 
@@ -76,39 +77,48 @@ function useNavLabel() {
 /**
  * Full sidebar system in one file:
  * - workspace switcher (fixed header)
- * - global document/page search (command palette, Ctrl/Cmd+K)
+ * - global search (command palette, Ctrl/Cmd+K)
  * - navigation from `lib/navigation.tsx` (+ System group)
  * - logout action in the workspace switcher menu
  * - `collapsible="icon"` + SidebarRail for icon-only collapse
  */
 
-const OCR_BADGE_TONE: Record<OcrStatus, string> = {
-  not_processed: "text-muted-foreground",
-  queued: "text-blue-600 dark:text-blue-400",
-  processing: "text-blue-600 dark:text-blue-400",
-  needs_review: "text-amber-700 dark:text-amber-400",
-  completed: "text-emerald-700 dark:text-emerald-400",
-  failed: "text-red-600 dark:text-red-400",
-}
-
 function SidebarSearch() {
   const { session } = useSession()
+  const { openSettings } = useSettings()
+  const navLabel = useNavLabel()
+  const tx = useText()
   // Palette entries come from the same nav tree as the sidebar.
-  const navigationActions = React.useMemo(
-    () => flattenNav(visibleNavSections(session?.user)),
-    [session?.user]
-  )
+  const navigationActions = React.useMemo(() => flattenNav(visibleNavSections(session)), [session])
   const [open, setOpen] = React.useState(false)
   const [searchTerm, setSearchTerm] = React.useState("")
   const router = useRouter()
   const { state, isMobile } = useSidebar()
   const collapsed = state === "collapsed" && !isMobile
-  const version = useDataVersion()
-  const debouncedSearch = useDebouncedValue(searchTerm, 200)
-  const results = useMockQuery(
-    () => getApi().documents.searchAll(debouncedSearch),
-    [debouncedSearch, version]
-  )
+  const { can } = useAccess()
+  const q = useDebouncedValue(searchTerm.trim(), 200)
+  const search = (permission: string, path: string) => (open && q && can(permission) ? path : null)
+  const projects = useQuery<Page<Project>>(search("projects.view", "/projects"), { q, page_size: 5 })
+  const tasks = useQuery<Page<Task>>(search("tasks.view", "/tasks"), { q, page_size: 5 })
+  const documents = useQuery<Page<DriveItem>>(search("documents.view", "/documents"), { q, view: "all", page_size: 5 })
+  const results = [
+    {
+      heading: "Projects",
+      items: (projects.data?.items ?? []).map((p) => ({ id: p.id, label: p.name, note: p.code, url: ROUTES.project(p.id), icon: <FolderKanban className="size-4" /> })),
+    },
+    {
+      heading: "Tasks",
+      items: (tasks.data?.items ?? []).map((task) => ({ id: task.id, label: task.title, note: task.code, url: `${ROUTES.project(task.project.id)}?task=${task.id}`, icon: <ListChecks className="size-4" /> })),
+    },
+    {
+      heading: "Documents",
+      items: (documents.data?.items ?? []).map((d) => ({
+        id: d.id, label: d.name, note: d.owner.name,
+        url: d.kind === "file" ? ROUTES.documentDetail(d.id) : `${ROUTES.documents}?folder=${d.id}`,
+        icon: d.kind === "file" ? <FileText className="size-4" /> : <Folder className="size-4" />,
+      })),
+    },
+  ]
 
   // Global shortcut: Ctrl/Cmd + K (kept working from anywhere in the shell).
   React.useEffect(() => {
@@ -145,7 +155,7 @@ function SidebarSearch() {
         <Search className="size-3" />
       </TooltipTrigger>
       <TooltipContent side="right">
-        <p>Search</p>
+        <p>{tx("Search")}</p>
         <span className="ml-2 text-muted-foreground">Ctrl K</span>
       </TooltipContent>
     </Tooltip>
@@ -154,10 +164,10 @@ function SidebarSearch() {
       variant="outline"
       className="h-7 w-full justify-start px-2 text-muted-foreground"
       onClick={() => setOpen(true)}
-      aria-label="Search documents and pages"
+      aria-label="Search the workspace"
     >
       <Search className="size-3.5" />
-      <span className="flex-1 text-left text-xs">Search</span>
+      <span className="flex-1 text-left text-xs">{tx("Search")}</span>
       <kbd className="pointer-events-none font-mono text-[10px] text-muted-foreground">
         Ctrl K
       </kbd>
@@ -174,11 +184,11 @@ function SidebarSearch() {
         open={open}
         onOpenChange={setOpen}
         title="Search"
-        description="Search documents and navigate"
+        description="Search the workspace and open pages"
       >
         <div className="relative">
           <CommandInput
-            placeholder="Search documents, folders and pages…"
+            placeholder="Search projects, tasks, documents and pages…"
             value={searchTerm}
             onValueChange={setSearchTerm}
           />
@@ -200,30 +210,27 @@ function SidebarSearch() {
               ? `No results match “${searchTerm}”.`
               : "Type to search the workspace."}
           </CommandEmpty>
-          <CommandGroup heading="Documents">
-            {(results.data ?? []).map((doc: Document) => (
-              <CommandItem
-                key={doc.id}
-                value={`${doc.name} ${doc.category}`}
-                onSelect={() => navigate(ROUTES.documentDetail(doc.id))}
-              >
-                <span className="mr-2 opacity-60">
-                  <Folder className="size-4" />
-                </span>
-                <span className="min-w-0 flex-1 truncate" lang="und">
-                  {doc.name}
-                </span>
-                <span className={`text-xs ${OCR_BADGE_TONE[doc.ocrStatus]}`}>
-                  {OCR_STATUS_LABEL[doc.ocrStatus]}
-                </span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
+          {results.map(({ heading, items }) =>
+            items.length ? (
+              <CommandGroup key={heading} heading={tx(heading)}>
+                {items.map((item) => (
+                  // The search text is part of the value, so the palette's own filter keeps what the API found.
+                  <CommandItem key={item.id} value={`${item.label} ${item.note} ${q} ${item.id}`} onSelect={() => navigate(item.url)}>
+                    <span className="mr-2 opacity-60">{item.icon}</span>
+                    <span className="min-w-0 flex-1 truncate" lang="und">
+                      {item.label}
+                    </span>
+                    <span className="text-xs text-muted-foreground">{item.note}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ) : null
+          )}
           <CommandGroup heading="Navigation">
             {navigationActions.map((item) => {
               const label = item.parent
-                ? `${item.parent.title} › ${item.title}`
-                : item.title
+                ? `${navLabel(item.parent.id, item.parent.title)} › ${navLabel(item.id, item.title)}`
+                : navLabel(item.id, item.title)
               return (
                 <CommandItem
                   key={item.id}
@@ -235,9 +242,16 @@ function SidebarSearch() {
                 </CommandItem>
               )
             })}
-          </CommandGroup>
-          <CommandGroup heading="Recent activity">
-            <RecentActivityItems onNavigate={navigate} />
+            <CommandItem
+              value={navLabel("settings", "Settings")}
+              onSelect={() => {
+                setOpen(false)
+                openSettings()
+              }}
+            >
+              <span className="mr-2 [&_svg]:size-4"><Settings /></span>
+              {navLabel("settings", "Settings")}
+            </CommandItem>
           </CommandGroup>
         </CommandList>
       </CommandDialog>
@@ -245,43 +259,7 @@ function SidebarSearch() {
   )
 }
 
-function RecentActivityItems({
-  onNavigate,
-}: {
-  onNavigate: (url: string) => void
-}) {
-  const version = useDataVersion()
-  const activity = useMockQuery(
-    () => getApi().reports.listActivity(5),
-    [version]
-  )
-  if ((activity.data ?? []).length === 0) return null
-  return (
-    <>
-      {(activity.data ?? []).map((event) => (
-        <CommandItem
-          key={event.id}
-          value={event.message}
-          disabled={!event.documentId}
-          onSelect={() =>
-            event.documentId &&
-            onNavigate(ROUTES.documentDetail(event.documentId))
-          }
-          className={event.documentId ? "" : "opacity-60"}
-        >
-          <span className="min-w-0 flex-1 truncate text-xs">
-            {event.message}
-          </span>
-          <span className="text-[10px] text-muted-foreground">
-            {formatRelative(event.at)}
-          </span>
-        </CommandItem>
-      ))}
-    </>
-  )
-}
-
-/** A collapsible nav group (e.g. Logs › Activity, Audit) with a guide line. */
+/** A collapsible nav group (e.g. Projects › All Projects) with a guide line. */
 function SidebarNavGroup({
   item,
   pathname,
@@ -360,9 +338,6 @@ function SidebarNavSection({ section }: { section: NavSection }) {
     <SidebarGroup
       className={section.placement === "end" ? "mt-auto" : undefined}
     >
-      {section.label ? (
-        <SidebarGroupLabel>{section.label}</SidebarGroupLabel>
-      ) : null}
       <SidebarGroupContent>
         <SidebarMenu className="gap-1">
           {section.items.map((item) => {
@@ -411,23 +386,9 @@ function SidebarNavSection({ section }: { section: NavSection }) {
   )
 }
 
-function FooterSettingsButton() {
-  const { openSettings } = useSettings()
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      className="w-full bg-background group-data-[collapsible=icon]:hidden"
-      onClick={() => openSettings()}
-    >
-      Workspace settings
-    </Button>
-  )
-}
-
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { session } = useSession()
-  const sections = visibleNavSections(session?.user)
+  const sections = visibleNavSections(session)
   return (
     <Sidebar variant="inset" collapsible="icon" {...props}>
       <SidebarHeader className="gap-3">
@@ -439,9 +400,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarNavSection key={section.id} section={section} />
         ))}
       </SidebarContent>
-      <SidebarFooter>
-        <FooterSettingsButton />
-      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   )

@@ -1,7 +1,7 @@
 """Shared request/response pieces: pagination, sorting, text fields and lookups."""
 
 import uuid
-from typing import Annotated, Any, Generic, TypeVar
+from typing import Annotated, Any, TypeVar
 
 from fastapi import Depends, Query
 from pydantic import BaseModel, ConfigDict, StringConstraints
@@ -26,7 +26,7 @@ class Ref(Out):
     name: str
 
 
-class Page(BaseModel, Generic[T]):
+class Page[T](BaseModel):
     items: list[T]
     total: int
     page: int
@@ -77,7 +77,7 @@ class Paging:
 Pages = Annotated[Paging, Depends()]
 
 
-def find(ctx: Ctx, model: type[T], id: uuid.UUID | None, what: str, lock: bool = False) -> T:
+def find[T](ctx: Ctx, model: type[T], id: uuid.UUID | None, what: str, lock: bool = False) -> T:
     """The record, only if it belongs to the caller's workspace."""
     query = select(model).where(model.id == id, model.workspace_id == ctx.workspace_id)
     if lock:
@@ -88,7 +88,7 @@ def find(ctx: Ctx, model: type[T], id: uuid.UUID | None, what: str, lock: bool =
     return row
 
 
-def find_ref(ctx: Ctx, model: type[T], id: uuid.UUID | None, field: str, what: str) -> T | None:
+def find_ref[T](ctx: Ctx, model: type[T], id: uuid.UUID | None, field: str, what: str) -> T | None:
     """A record named in a form: a wrong id is a field error, not a 404."""
     if id is None:
         return None
