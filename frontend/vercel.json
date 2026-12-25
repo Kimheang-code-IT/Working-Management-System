@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "installCommand": "npx --yes pnpm@11.9.0 install --frozen-lockfile",
+  "buildCommand": "NEXT_PUBLIC_WMS_DEMO=${NEXT_PUBLIC_WMS_DEMO:-true} next build",
+  "regions": ["sin1"]
+}

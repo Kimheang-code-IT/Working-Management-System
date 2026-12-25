@@ -1,0 +1,8 @@
+# Claude Code project instructions
+Read PROJECT_SPEC.md before changing code. Adapt the existing prototype in place; never create a replacement application or redesign shared UI. Required stack: Next.js, FastAPI, PostgreSQL. Keep scope limited to the specification.
+
+Inspect repository, current Git changes, routes, components, theme, authentication, mock API, package manifests and database before edits. Preserve user changes; never reset, force-push, drop databases or delete user data. If a migration risks data loss, stop that operation and document the safe alternative. Use current compatible stable dependencies and official docs. Reuse established conventions.
+
+Update existing documentation to match the WMS requirements, removing obsolete product instructions while preserving relevant history. Maintain IMPLEMENTATION_STATUS.md with checklist, changed paths, decisions, migration notes, tests actually run and remaining blockers. Resume incomplete work rather than duplicating completed features.
+
+Implement in dependency order: existing UI adaptation and shared contracts; database/auth/RBAC; employees/settings; projects/tasks; attendance/requests; documents; meetings; dashboard/reports/notifications; integration and focused verification. Continue without routine confirmations; resolve ordinary implementation decisions using the specification. Do not add unrelated features or unnecessary infrastructure. Keep changes small and maintainable; test affected behavior efficiently, then run final essential checks. Replace mocks with real API integration and seed development data. Report failures honestly and do not claim production readiness without verification.

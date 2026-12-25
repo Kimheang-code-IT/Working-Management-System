@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="360" viewBox="0 0 560 360">
+  <rect width="560" height="360" fill="#fdfdfb"/>
+  <rect x="0" y="0" width="560" height="48" fill="#eceee6"/>
+  <text x="24" y="30" font-family="Arial" font-size="16" fill="#2f332a">SmartOCR survey response #03</text>
+  <text x="24" y="84" font-family="Arial" font-size="12" fill="#555">Respondent: Dana P.</text>
+  <text x="24" y="108" font-family="Arial" font-size="12" fill="#555">Submitted: 2026-11-19</text>
+  <text x="24" y="152" font-family="Arial" font-size="12" fill="#333">Q1. How often do you scan documents?  →  Daily</text>
+  <text x="24" y="176" font-family="Arial" font-size="12" fill="#333">Q2. Which formats?  →  PDF, photos</text>
+  <text x="24" y="200" font-family="Arial" font-size="12" fill="#333">Q3. Biggest problem?  →  Handwriting, poor lighting</text>
+  <text x="24" y="224" font-family="Arial" font-size="12" fill="#333">Q4. Would you use auto-classification?  →  Yes</text>
+  <text x="24" y="268" font-family="Arial" font-size="10" fill="#999">Demo fixture for the SmartOCR OCR workspace.</text>
+</svg>

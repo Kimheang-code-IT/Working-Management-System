@@ -1,0 +1,274 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-geist), var(--font-khmer), "Khmer OS Siemreap", "Leelawadee UI", sans-serif;
+    --font-mono: var(--font-geist-mono), var(--font-khmer), "Khmer OS Siemreap", ui-monospace, monospace;
+    --font-sans: var(--font-geist), var(--font-khmer), "Khmer OS Siemreap", "Leelawadee UI", sans-serif;
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: var(--radius);
+    --radius-md: var(--radius);
+    --radius-lg: var(--radius);
+    --radius-xl: var(--radius);
+    --radius-2xl: var(--radius);
+    --radius-3xl: var(--radius);
+    --radius-4xl: var(--radius);
+}
+
+:root {
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: oklch(0.205 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.52 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    --chart-1: oklch(0.92 0 0);
+    --chart-2: oklch(0.72 0 0);
+    --chart-3: oklch(0.55 0 0);
+    --chart-4: oklch(0.35 0 0);
+    --chart-5: oklch(0.2 0 0);
+    --radius: 0.375rem;
+    --sidebar: oklch(0.985 0 0);
+    --sidebar-foreground: oklch(0.145 0 0);
+    --sidebar-primary: oklch(0.205 0 0);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.97 0 0);
+    --sidebar-accent-foreground: oklch(0.205 0 0);
+    --sidebar-border: oklch(0.922 0 0);
+    --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.269 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --chart-1: oklch(0.92 0 0);
+    --chart-2: oklch(0.72 0 0);
+    --chart-3: oklch(0.55 0 0);
+    --chart-4: oklch(0.35 0 0);
+    --chart-5: oklch(0.2 0 0);
+    --sidebar: oklch(0.205 0 0);
+    --sidebar-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.922 0 0);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.269 0 0);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.556 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  :where(a, button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+    }
+  :lang(km) {
+    line-height: 1.9;
+    }
+  html {
+    @apply font-sans;
+    }
+}
+
+/* ── Personal appearance preferences (lib/preferences.tsx sets the data-*
+   attributes on <html>; unlayered so they win over the theme layer) ── */
+
+/* Font size: everything is rem-based, so the root size scales the UI text. */
+html[data-font-size="small"] { font-size: 87.5%; }
+html[data-font-size="large"] { font-size: 112.5%; }
+
+/* Compact density tightens every Tailwind spacing step (padding, gaps, heights). */
+html[data-density="compact"] { --spacing: 0.215rem; }
+
+/* Accent colour: primary buttons, focus rings and the active sidebar item.
+   Light mode uses darker steps so white text keeps >= 4.5:1 contrast. */
+html[data-accent="blue"] { --primary: oklch(0.546 0.245 262.881); --primary-foreground: oklch(0.985 0 0); --ring: oklch(0.623 0.214 259.815); --sidebar-primary: oklch(0.546 0.245 262.881); --sidebar-primary-foreground: oklch(0.985 0 0); }
+html[data-accent="violet"] { --primary: oklch(0.541 0.281 293.009); --primary-foreground: oklch(0.985 0 0); --ring: oklch(0.606 0.25 292.717); --sidebar-primary: oklch(0.541 0.281 293.009); --sidebar-primary-foreground: oklch(0.985 0 0); }
+html[data-accent="green"] { --primary: oklch(0.527 0.154 150.069); --primary-foreground: oklch(0.985 0 0); --ring: oklch(0.627 0.194 149.214); --sidebar-primary: oklch(0.527 0.154 150.069); --sidebar-primary-foreground: oklch(0.985 0 0); }
+html[data-accent="orange"] { --primary: oklch(0.553 0.195 38.402); --primary-foreground: oklch(0.985 0 0); --ring: oklch(0.646 0.222 41.116); --sidebar-primary: oklch(0.553 0.195 38.402); --sidebar-primary-foreground: oklch(0.985 0 0); }
+html[data-accent="rose"] { --primary: oklch(0.586 0.253 17.585); --primary-foreground: oklch(0.985 0 0); --ring: oklch(0.645 0.246 16.439); --sidebar-primary: oklch(0.586 0.253 17.585); --sidebar-primary-foreground: oklch(0.985 0 0); }
+
+html.dark[data-accent="blue"] { --primary: oklch(0.623 0.214 259.815); --ring: oklch(0.707 0.165 254.624); --sidebar-primary: oklch(0.623 0.214 259.815); }
+html.dark[data-accent="violet"] { --primary: oklch(0.606 0.25 292.717); --ring: oklch(0.702 0.183 293.541); --sidebar-primary: oklch(0.606 0.25 292.717); }
+html.dark[data-accent="green"] { --primary: oklch(0.723 0.219 149.579); --primary-foreground: oklch(0.205 0 0); --ring: oklch(0.792 0.209 151.711); --sidebar-primary: oklch(0.723 0.219 149.579); --sidebar-primary-foreground: oklch(0.205 0 0); }
+html.dark[data-accent="orange"] { --primary: oklch(0.705 0.213 47.604); --primary-foreground: oklch(0.205 0 0); --ring: oklch(0.75 0.183 55.934); --sidebar-primary: oklch(0.705 0.213 47.604); --sidebar-primary-foreground: oklch(0.205 0 0); }
+html.dark[data-accent="rose"] { --primary: oklch(0.645 0.246 16.439); --ring: oklch(0.712 0.194 13.428); --sidebar-primary: oklch(0.645 0.246 16.439); }
+
+/* Reduce animations. */
+html[data-reduce-motion="true"] *,
+html[data-reduce-motion="true"] *::before,
+html[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+.shimmer-text {
+    background-image:
+        linear-gradient(90deg, #0000 calc(50% - var(--spread)), var(--background), #0000 calc(50% + var(--spread))),
+        linear-gradient(var(--muted-foreground), var(--muted-foreground));
+    background-size: 250% 100%, auto;
+    background-repeat: no-repeat, repeat;
+    animation: shimmer 2s linear infinite;
+}
+
+@keyframes shimmer {
+    from {
+        background-position: 100% center;
+    }
+    to {
+        background-position: 0% center;
+    }
+}
+
+/* AI assistant icon: the eyes close and open. */
+.assistant-eye {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: assistant-blink 4s ease-in-out infinite;
+}
+
+@keyframes assistant-blink {
+    0%, 42%, 54%, 92%, 100% {
+        transform: scaleY(1);
+    }
+    46%, 50%, 96% {
+        transform: scaleY(0.2);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .shimmer-text,
+    .assistant-eye {
+        animation: none;
+    }
+}
+
+/* Slim scrollbars everywhere. Base layer, so `no-scrollbar` still hides them. */
+@layer base {
+    :root {
+        --scroll-thumb: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
+    }
+
+    ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        border-radius: 9999px;
+        background: var(--scroll-thumb);
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+        background: var(--muted-foreground);
+    }
+
+    /* Firefox. Chrome would ignore the rules above if it saw these. */
+    @supports not selector(::-webkit-scrollbar) {
+        * {
+            scrollbar-width: thin;
+            scrollbar-color: var(--scroll-thumb) transparent;
+        }
+    }
+}
+
+/* Sign-in pages. Browsers keep the picture for a day, so rename the file when it changes. */
+.auth-bg {
+  background: #f3f2f9 url(/auth-glass.svg) center / cover no-repeat;
+}
+.dark .auth-bg {
+  background:
+    radial-gradient(60% 80% at 10% 5%, #1c2738, transparent),
+    radial-gradient(55% 75% at 95% 95%, #292323, transparent),
+    #17181d;
+}
+
+/* A new assistant answer: the lines of its cards appear one after another. */
+@keyframes assistant-line {
+  from { opacity: 0; transform: translateY(4px); }
+}
+[data-streaming] .assistant-lines > * { animation: assistant-line 250ms ease-out backwards; }
+[data-streaming] .assistant-lines > :nth-child(2) { animation-delay: 80ms; }
+[data-streaming] .assistant-lines > :nth-child(3) { animation-delay: 160ms; }
+[data-streaming] .assistant-lines > :nth-child(4) { animation-delay: 240ms; }
+[data-streaming] .assistant-lines > :nth-child(5) { animation-delay: 320ms; }
+[data-streaming] .assistant-lines > :nth-child(6) { animation-delay: 400ms; }
+[data-streaming] .assistant-lines > :nth-child(7) { animation-delay: 480ms; }
+[data-streaming] .assistant-lines > :nth-child(8) { animation-delay: 560ms; }
+[data-streaming] .assistant-lines > :nth-child(9) { animation-delay: 640ms; }
+[data-streaming] .assistant-lines > :nth-child(10) { animation-delay: 720ms; }
+[data-streaming] .assistant-lines > :nth-child(11) { animation-delay: 800ms; }
+[data-streaming] .assistant-lines > :nth-child(n + 12) { animation-delay: 880ms; }
